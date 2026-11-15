@@ -63,10 +63,10 @@ class Mt5RateNormalizationTests(unittest.TestCase):
         )
 
     def test_market_and_signal_retention_limits(self):
-        self.assertEqual(MARKET_RETENTION_SECONDS, 24 * 60 * 60)
+        self.assertEqual(MARKET_RETENTION_SECONDS, 7 * 24 * 60 * 60)
         self.assertEqual(MAX_PUBLISHED_SIGNALS, 3)
 
-    def test_market_retention_drops_candles_older_than_one_day(self):
+    def test_market_retention_drops_candles_outside_the_requested_window(self):
         stored = {
             "100": {"time": 100},
             "200": {"time": 200},

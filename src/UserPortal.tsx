@@ -316,7 +316,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
       return onValue(ref(profilesDb, `market/${signalSymbolKey(symbol)}`), (snapshot) => {
         const value = snapshot.val() as { candles?: Record<string, Candle> | Candle[]; updatedAt?: number } | null
         const storedCandles = value?.candles
-        const cutoff = Math.floor(Date.now() / 1000) - 24 * 60 * 60
+        const cutoff = Math.floor(Date.now() / 1000) - 7 * 24 * 60 * 60
         const nextCandles = (Array.isArray(storedCandles)
           ? storedCandles
           : storedCandles && typeof storedCandles === 'object'

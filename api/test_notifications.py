@@ -315,6 +315,27 @@ class Mt5SymbolResolutionTests(unittest.TestCase):
 
 
 class MarketPublishTests(unittest.TestCase):
+    def test_publishes_last_trading_session_candles_for_weekend_chart(self):
+        market_ref = MagicMock()
+        market_ref.get.return_value = None
+        candle = {
+            "time": int(main.dt.datetime.now(main.dt.timezone.utc).timestamp()) - 2 * 24 * 60 * 60,
+            "open": 3900.0,
+            "high": 3910.0,
+            "low": 3890.0,
+            "close": 3905.0,
+            "volume": 100,
+        }
+        with patch("main.get_signals_firebase_app", return_value=object()), patch(
+            "main.firebase_db.reference", return_value=market_ref
+        ), patch("main.fetch_bars", return_value=[candle]):
+            result = main.publish_market_data(main.MarketPublishRequest(symbol="GOLD"), None)
+
+        self.assertTrue(result["available"])
+        market_ref.set.assert_called_once()
+        published_candles = market_ref.set.call_args.args[0]["candles"]
+        self.assertEqual(published_candles[str(candle["time"])], candle)
+
     def test_closed_market_returns_explicit_no_candles_status(self):
         market_ref = MagicMock()
         market_ref.get.return_value = None
