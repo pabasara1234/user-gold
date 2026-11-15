@@ -19,6 +19,14 @@ from engine import (
     run_mtf_backtest,
     run_sweep_bos_backtest,
 )
+from main import (
+    MARKET_RETENTION_SECONDS,
+    MAX_PUBLISHED_SIGNALS,
+    MT5_SERVER_UTC_OFFSET_SECONDS,
+    normalize_mt5_rates,
+    retain_latest_signals,
+    retain_recent_market_candles,
+)
 
 
 class AggregateRatesTests(unittest.TestCase):
@@ -35,6 +43,55 @@ class AggregateRatesTests(unittest.TestCase):
         self.assertEqual(bars[0], {"time": 0, "open": 10.0, "high": 12.0, "low": 9.0, "close": 11.0, "volume": 4.0})
         self.assertEqual(bars[1]["time"], 120)
         self.assertEqual(bars[1]["volume"], 8.0)
+
+
+class Mt5RateNormalizationTests(unittest.TestCase):
+    def test_converts_broker_time_to_utc(self):
+        timestamp = int(dt.datetime(2026, 11, 10, 13, 15, tzinfo=dt.timezone.utc).timestamp())
+        rates = [{
+            "time": timestamp,
+            "open": 10,
+            "high": 12,
+            "low": 9,
+            "close": 11,
+            "tick_volume": 4,
+        }]
+
+        self.assertEqual(
+            normalize_mt5_rates(rates)[0]["time"],
+            timestamp - MT5_SERVER_UTC_OFFSET_SECONDS,
+        )
+
+    def test_market_and_signal_retention_limits(self):
+        self.assertEqual(MARKET_RETENTION_SECONDS, 24 * 60 * 60)
+        self.assertEqual(MAX_PUBLISHED_SIGNALS, 3)
+
+    def test_market_retention_drops_candles_older_than_one_day(self):
+        stored = {
+            "100": {"time": 100},
+            "200": {"time": 200},
+            "300": {"time": 300},
+            "invalid": {"time": 400},
+            "400": None,
+        }
+
+        self.assertEqual(
+            retain_recent_market_candles(stored, cutoff=200, end=350),
+            {"200": {"time": 200}, "300": {"time": 300}},
+        )
+
+    def test_signal_retention_keeps_only_the_three_newest_signals(self):
+        stored = {
+            f"{timestamp}_buy": {"entry_time": timestamp}
+            for timestamp in range(1, 6)
+        }
+        stored["invalid"] = {"entry_time": "unknown"}
+        stored["future_buy"] = {"entry_time": 6}
+
+        self.assertEqual(
+            list(retain_latest_signals(stored, end=5)),
+            ["3_buy", "4_buy", "5_buy"],
+        )
 
 
 class SessionStrengthTests(unittest.TestCase):
@@ -1225,6 +1282,10 @@ class SweepBosStrategyTests(unittest.TestCase):
 
         before_asia_scan = int(dt.datetime(2024, 1, 2, 0, 25, tzinfo=dt.timezone.utc).timestamp())
         self.assertEqual(_sweep_bos_sessions(before_asia_scan), ())
+        after_asia_session = int(dt.datetime(2024, 1, 2, 3, 25, tzinfo=dt.timezone.utc).timestamp())
+        self.assertEqual(_sweep_bos_sessions(after_asia_session), ("Asia",))
+        after_asia_window = int(dt.datetime(2024, 1, 2, 3, 30, tzinfo=dt.timezone.utc).timestamp())
+        self.assertEqual(_sweep_bos_sessions(after_asia_window), ())
 
     def test_sweep_then_bos_emits_buy_during_half_hour_before_session(self):
         signals, levels = self.run_strategy(self.bars, atr_buffer=0.15)
@@ -1256,14 +1317,17 @@ class SweepBosStrategyTests(unittest.TestCase):
         self.assertEqual(signals[0]["direction"], "sell")
         self.assertEqual(signals[0]["entry_time"], self.session_opening_scan + 1200)
 
-    def test_sweep_outside_pre_session_scan_does_not_create_signal(self):
+    def test_sweep_outside_sessions_still_creates_pine_compatible_signal(self):
         bars = [
-            {**bar, "time": bar["time"] - 20 * 60}
+            {**bar, "time": bar["time"] - 60 * 60}
             for bar in self.bars
         ]
         signals, _ = self.run_strategy(bars, atr_buffer=0)
 
-        self.assertEqual(signals, [])
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["direction"], "buy")
+        self.assertEqual(signals[0]["session_names"], [])
+        self.assertIsNone(signals[0]["session_name"])
 
     def test_bos_must_arrive_within_configured_confirmation_bars(self):
         delayed = self.bars[:4] + [

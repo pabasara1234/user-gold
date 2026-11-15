@@ -44,6 +44,23 @@ import './App.css'
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number }
 type StrategyTimeframe = '5m'
+type SignalSession = 'All' | 'Asia' | 'London' | 'New York' | 'IB'
+const signalSessions: Exclude<SignalSession, 'All'>[] = ['Asia', 'London', 'New York', 'IB']
+const signalSessionWindows = [
+  { name: 'Asia', start: 6 * 60 + 30, end: 8 * 60 + 30 },
+  { name: 'London', start: 13 * 60 + 30, end: 16 * 60 + 30 },
+  { name: 'New York', start: 19 * 60 + 30, end: 21 * 60 + 30 },
+  { name: 'IB', start: 18 * 60 + 50, end: 19 * 60 + 50 },
+] as const
+
+function sessionNamesAt(timestamp: number) {
+  const localTime = new Date((timestamp + 5.5 * 60 * 60) * 1000)
+  const minute = localTime.getUTCHours() * 60 + localTime.getUTCMinutes()
+  return signalSessionWindows
+    .filter(({ start, end }) => start - 30 <= minute && minute < end + 30)
+    .map(({ name }) => name)
+}
+
 type Trade = {
   direction: 'buy' | 'sell'
   signal_status?: 'watch' | 'confirmed'
@@ -79,6 +96,7 @@ type Trade = {
   signal_type?: 'breakout' | 'failed_break_reversal' | 'liquidity_sweep' | 'breaker_block' | 'market_structure_reversal'
   msnr_confirmed?: boolean
   session_name?: string | null
+  session_names?: string[]
   session_liquidity_swept?: boolean
   session_sweep_name?: string | null
   session_sweep_level_type?: 'high' | 'low' | null
@@ -95,6 +113,13 @@ type Trade = {
   strength_label?: string
   strength_emoji?: string
 }
+function matchesSignalSession(signal: Pick<Trade, 'entry_time' | 'session_name' | 'session_names'>, session: SignalSession) {
+  if (session === 'All') return true
+  if (signal.session_names !== undefined) return signal.session_names.includes(session)
+  if (signal.session_name?.split(' + ').includes(session)) return true
+  return sessionNamesAt(signal.entry_time).includes(session)
+}
+
 type BacktestSummary = {
   bars: number
   trades: number
@@ -108,7 +133,7 @@ type BacktestSummary = {
 type StrategyResult = { target_r: number; trades: Trade[]; summary: BacktestSummary }
 type SessionResult = { target_r: number; session: string; summary: BacktestSummary }
 type KeyLevel = { price: number; direction: 'support' | 'resistance'; source: string; time: number }
-type SignalHistoryItem = Pick<Trade, 'direction' | 'entry_time' | 'entry' | 'stop' | 'setup' | 'key_level' | 'key_zone_low' | 'key_zone_high' | 'key_source' | 'h4_key_level' | 'htf_key_level' | 'h1_key_level' | 'm15_key_level' | 'confluence_timeframes' | 'confluence_count' | 'htf_timeframe' | 'retest_confirmed' | 'retest_time' | 'signal_strength' | 'order_block_low' | 'order_block_high' | 'structure_break' | 'trendline_level' | 'trendline_pivots' | 'signal_type' | 'msnr_confirmed' | 'session_name' | 'session_liquidity_swept' | 'session_sweep_name' | 'session_sweep_level_type' | 'session_sweep_level' | 'session_sweep_reference' | 'session_profile_poc' | 'session_profile_vah' | 'session_profile_val' | 'session_profile_level' | 'session_profile_confirmed' | 'session_profile_volume_ratio' | 'strength_score' | 'strength_score_max' | 'strength_label' | 'strength_emoji'> & {
+type SignalHistoryItem = Pick<Trade, 'direction' | 'entry_time' | 'entry' | 'stop' | 'setup' | 'key_level' | 'key_zone_low' | 'key_zone_high' | 'key_source' | 'h4_key_level' | 'htf_key_level' | 'h1_key_level' | 'm15_key_level' | 'confluence_timeframes' | 'confluence_count' | 'htf_timeframe' | 'retest_confirmed' | 'retest_time' | 'signal_strength' | 'order_block_low' | 'order_block_high' | 'structure_break' | 'trendline_level' | 'trendline_pivots' | 'signal_type' | 'msnr_confirmed' | 'session_name' | 'session_names' | 'session_liquidity_swept' | 'session_sweep_name' | 'session_sweep_level_type' | 'session_sweep_level' | 'session_sweep_reference' | 'session_profile_poc' | 'session_profile_vah' | 'session_profile_val' | 'session_profile_level' | 'session_profile_confirmed' | 'session_profile_volume_ratio' | 'strength_score' | 'strength_score_max' | 'strength_label' | 'strength_emoji'> & {
   symbol: string
   htf_timeframe: StrategyTimeframe
 }
@@ -1027,6 +1052,7 @@ function App() {
   const [keyLevels, setKeyLevels] = useState<KeyLevel[]>([])
   const [signalsEnabled, setSignalsEnabled] = useState(true)
   const [signalDirections, setSignalDirections] = useState({ buy: true, sell: true })
+  const [selectedSignalSession, setSelectedSignalSession] = useState<SignalSession>('All')
   const signalHistoryScope = `${signalHistoryStorageKey}:${symbol.trim().toUpperCase()}:${htfTimeframe}`
   const [status, setStatus] = useState<ApiStatus>('checking')
   const [loadingBars, setLoadingBars] = useState(true)
@@ -1050,10 +1076,10 @@ function App() {
   const [pipSize, setPipSize] = useState(0.01)
   const [error, setError] = useState('')
   const [atrLen, setAtrLen] = useState(14)
-  const [atrBuffer, setAtrBuffer] = useState(0.1)
-  const [sweepLen, setSweepLen] = useState(8)
+  const [atrBuffer, setAtrBuffer] = useState(0.15)
+  const [sweepLen, setSweepLen] = useState(10)
   const [bosLen, setBosLen] = useState(5)
-  const [confirmBars, setConfirmBars] = useState(5)
+  const [confirmBars, setConfirmBars] = useState(10)
   const [superTrendEnabled, setSuperTrendEnabled] = useState(false)
   const [superTrendAtrLength, setSuperTrendAtrLength] = useState(14)
   const [superTrendFactor, setSuperTrendFactor] = useState(3)
@@ -1131,13 +1157,17 @@ function App() {
     () => superTrendEnabled ? adaptiveSuperTrend(visibleBars, superTrendAtrLength, superTrendFactor) : [],
     [visibleBars, superTrendAtrLength, superTrendEnabled, superTrendFactor],
   )
+  const sessionFilteredTrades = trades.filter((trade) => matchesSignalSession(trade, selectedSignalSession))
+  const sessionFilteredLiveSignals = liveSignals.filter((signal) => matchesSignalSession(signal, selectedSignalSession))
+  const sessionFilteredWatchSignals = watchSignals.filter((signal) => matchesSignalSession(signal, selectedSignalSession))
   const visibleSignalHistory = signalHistory
     .filter((signal) => signal.symbol === symbol.trim().toUpperCase()
       && signal.htf_timeframe === htfTimeframe
+      && matchesSignalSession(signal, selectedSignalSession)
       && signalDirections[signal.direction])
     .slice()
     .reverse()
-  const displayedArchivedSignals = visibleSignalHistory.filter((signal) => !liveSignals.slice(-6).some((liveSignal) => (
+  const displayedArchivedSignals = visibleSignalHistory.filter((signal) => !sessionFilteredLiveSignals.slice(-6).some((liveSignal) => (
     liveSignal.direction === signal.direction
     && liveSignal.entry_time === signal.entry_time
     && liveSignal.setup === signal.setup
@@ -2565,19 +2595,26 @@ function App() {
     linePriceLinesRef.current = []
     const replayTime = visibleBars[visibleBars.length - 1]?.time ?? Number.POSITIVE_INFINITY
     const visibleTrades = trades.filter((trade) => (
-      trade.entry_time <= replayTime && signalDirections[trade.direction]
+      trade.entry_time <= replayTime
+      && signalDirections[trade.direction]
+      && matchesSignalSession(trade, selectedSignalSession)
     ))
     const currentHistory = signalsEnabled ? signalHistory.filter((signal) => (
       signal.symbol === symbol.trim().toUpperCase()
       && signal.htf_timeframe === htfTimeframe
       && signal.entry_time <= replayTime
       && signalDirections[signal.direction]
+      && matchesSignalSession(signal, selectedSignalSession)
     )) : []
     const visibleSignals = signalsEnabled ? liveSignals.filter((signal) => (
-      signal.entry_time <= replayTime && signalDirections[signal.direction]
+      signal.entry_time <= replayTime
+      && signalDirections[signal.direction]
+      && matchesSignalSession(signal, selectedSignalSession)
     )) : []
     const visibleWatches = signalsEnabled ? watchSignals.filter((signal) => (
-      signal.entry_time <= replayTime && signalDirections[signal.direction]
+      signal.entry_time <= replayTime
+      && signalDirections[signal.direction]
+      && matchesSignalSession(signal, selectedSignalSession)
     )) : []
     const chartTrades = signalsEnabled ? [...visibleTrades, ...currentHistory] : []
     const anchorToChartBar = (timestamp: number): UTCTimestamp | null => {
@@ -2657,7 +2694,7 @@ function App() {
         price: level.price, color, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title,
       }))
     })
-  }, [trades, liveSignals, watchSignals, signalHistory, keyLevels, visibleBars, signalDirections, signalsEnabled, symbol, htfTimeframe, previousDayLabelsEnabled])
+  }, [trades, liveSignals, watchSignals, signalHistory, keyLevels, visibleBars, signalDirections, signalsEnabled, symbol, htfTimeframe, previousDayLabelsEnabled, selectedSignalSession])
 
   const lastBar = visibleBars[visibleBars.length - 1]
   const firstBar = bars[0]
@@ -3132,7 +3169,7 @@ function App() {
             <label className="parameter-row" htmlFor="sweep-len"><span>Liquidity lookback</span><input id="sweep-len" type="number" min="3" max="100" value={sweepLen} onChange={(event) => setSweepLen(Number(event.target.value))} /></label>
             <label className="parameter-row" htmlFor="bos-len"><span>BOS lookback</span><input id="bos-len" type="number" min="2" max="50" value={bosLen} onChange={(event) => setBosLen(Number(event.target.value))} /></label>
             <label className="parameter-row" htmlFor="confirm-bars"><span>Bars allowed after sweep</span><input id="confirm-bars" type="number" min="1" max="50" value={confirmBars} onChange={(event) => setConfirmBars(Number(event.target.value))} /></label>
-            <p className="strategy-note">Completed M5 bar sweeps the prior liquidity high/low, then must break the previous BOS range. Signal scanning starts 30 minutes before each Colombo session: Asia 06:00, London 13:00, New York 19:00 and IB 18:20, continuing through each session.</p>
+            <p className="strategy-note">Signals scan all completed M5 bars using the Pine defaults. Session filters include 30 minutes before and after each Colombo session: Asia 06:00–09:00, London 13:00–17:00, New York 19:00–22:00 and IB 18:20–20:20.</p>
           </div>
 
           <div className="sidebar-section risk-section">
@@ -3413,8 +3450,22 @@ function App() {
                 <span className={`live-monitor-state ${pollingActive ? 'active' : ''}`}>{!signalsEnabled ? 'SIGNALS OFF' : pollingActive ? 'LIVE · 5s CHECK' : 'PAUSED'}</span>
               </div>
             </div>
-            {signalsEnabled && watchSignals.some((signal) => signalDirections[signal.direction]) && <div className="live-signal-list live-watch-list">
-              {watchSignals.filter((signal) => signalDirections[signal.direction]).slice(-6).reverse().map((signal) => (
+            <div className="signal-session-filters" role="group" aria-label="Filter signals by session">
+              <span>SESSION</span>
+              {(['All', ...signalSessions] as SignalSession[]).map((session) => (
+                <button
+                  key={session}
+                  className={`signal-session-filter ${selectedSignalSession === session ? 'active' : ''}`}
+                  type="button"
+                  aria-pressed={selectedSignalSession === session}
+                  onClick={() => setSelectedSignalSession(session)}
+                >
+                  {session}
+                </button>
+              ))}
+            </div>
+            {signalsEnabled && sessionFilteredWatchSignals.some((signal) => signalDirections[signal.direction]) && <div className="live-signal-list live-watch-list">
+              {sessionFilteredWatchSignals.filter((signal) => signalDirections[signal.direction]).slice(-6).reverse().map((signal) => (
                 <div className="live-signal-row live-watch-row" key={`watch-${signal.direction}-${signal.entry_time}-${signal.setup}`}>
                   <span className={`trade-side ${signal.direction}`}>{signal.direction.toUpperCase()} WATCH</span>
                   <strong title={signal.signal_strength}>👀 WATCH · Waiting for OB retest · {signal.setup}</strong>
@@ -3424,8 +3475,8 @@ function App() {
                 </div>
               ))}
             </div>}
-            {!signalsEnabled ? <div className="live-signals-empty">Signal detection and chart markers are off. Turn SIGNALS ON to monitor.</div> : liveSignals.some((signal) => signalDirections[signal.direction]) ? <div className="live-signal-list">
-              {liveSignals.filter((signal) => signalDirections[signal.direction]).slice(-6).reverse().map((signal) => (
+            {!signalsEnabled ? <div className="live-signals-empty">Signal detection and chart markers are off. Turn SIGNALS ON to monitor.</div> : sessionFilteredLiveSignals.some((signal) => signalDirections[signal.direction]) ? <div className="live-signal-list">
+              {sessionFilteredLiveSignals.filter((signal) => signalDirections[signal.direction]).slice(-6).reverse().map((signal) => (
                 <div className="live-signal-row" key={`${signal.entry_time}-${signal.setup}`}>
                   <span className={`trade-side ${signal.direction}`}>{signal.direction.toUpperCase()}</span>
                   <strong title={signal.signal_strength}>{signal.strength_emoji ?? ''} {signal.strength_label ?? 'UNRATED'} {signal.strength_score === undefined ? '' : `${signal.strength_score}/${signal.strength_score_max}`} · {signal.setup}</strong>
@@ -3480,20 +3531,30 @@ function App() {
               <div className="session-performance">
                 <div className="trades-heading"><span>SESSION PERFORMANCE · {selectedTargetR}R</span><span>Signals may count in both overlapping sessions</span></div>
                 <div className="session-results-grid">
-                  {sessionResults.filter((item) => item.target_r === selectedTargetR).map((item) => (
-                    <div className="session-result" key={`${item.target_r}-${item.session}`}>
-                      <strong>{item.session}</strong>
-                      <span className={item.summary.net_r >= 0 ? 'positive' : 'negative'}>{item.summary.net_r >= 0 ? '+' : ''}{item.summary.net_r.toFixed(1)}R</span>
-                      <small>{item.summary.win_rate.toFixed(0)}% wins · {item.summary.trades} trades</small>
-                    </div>
-                  ))}
-                  {!sessionResults.some((item) => item.target_r === selectedTargetR) && <div className="session-results-empty">No qualifying session trades in this period.</div>}
+                  {(['All', ...signalSessions] as SignalSession[]).map((session) => {
+                    const sessionSummary = session === 'All'
+                      ? strategyResults?.find((item) => item.target_r === selectedTargetR)?.summary
+                      : sessionResults.find((item) => item.target_r === selectedTargetR && item.session === session)?.summary
+                    return <button
+                      className={`session-result ${selectedSignalSession === session ? 'active' : ''}`}
+                      key={session}
+                      type="button"
+                      aria-pressed={selectedSignalSession === session}
+                      onClick={() => setSelectedSignalSession(session)}
+                    >
+                      <strong>{session}</strong>
+                      <span className={(sessionSummary?.net_r ?? 0) >= 0 ? 'positive' : 'negative'}>
+                        {sessionSummary ? `${sessionSummary.net_r >= 0 ? '+' : ''}${sessionSummary.net_r.toFixed(1)}R` : '+0.0R'}
+                      </span>
+                      <small>{sessionSummary ? `${sessionSummary.win_rate.toFixed(0)}% wins · ${sessionSummary.trades} trades` : '0% wins · 0 trades'}</small>
+                    </button>
+                  })}
                 </div>
               </div>
-              <div className="trades-heading"><span>{selectedTargetR}R TRADE LOG <b>{trades.length}</b></span><span>STOP-FIRST INTRABAR MODEL</span></div>
-              {trades.length ? <div className="trade-table-wrap"><table>
+              <div className="trades-heading"><span>{selectedTargetR}R TRADE LOG · {selectedSignalSession.toUpperCase()} <b>{sessionFilteredTrades.length}</b></span><span>STOP-FIRST INTRABAR MODEL</span></div>
+              {sessionFilteredTrades.length ? <div className="trade-table-wrap"><table>
                 <thead><tr><th>Side</th><th>Setup</th><th>Key level</th><th>Entry time</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th></tr></thead>
-                <tbody>{trades.map((trade, index) => <tr key={`${trade.entry_time}-${index}`}>
+                <tbody>{sessionFilteredTrades.map((trade, index) => <tr key={`${trade.entry_time}-${index}`}>
                   <td><span className={`trade-side ${trade.direction}`}>{trade.direction.toUpperCase()}</span></td>
                   <td>{trade.setup ?? '—'}</td><td>{trade.key_source ?? '—'}</td>
                   <td>{formatLankaTime(trade.entry_time)}</td><td>{trade.entry.toFixed(2)}</td><td>{trade.stop.toFixed(2)}</td><td>{trade.target.toFixed(2)}</td><td>{trade.exit_price.toFixed(2)}</td>

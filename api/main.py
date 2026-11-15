@@ -35,6 +35,7 @@ except ImportError:
 
 
 MT5_PATH = os.getenv("MT5_PATH", r"C:\Program Files\MetaTrader 5\terminal64.exe")
+MT5_SYMBOL_ALIASES = {"GOLD": "GOLD#"}
 MT5_SERVER_UTC_OFFSET_HOURS = float(os.getenv("MT5_SERVER_UTC_OFFSET_HOURS", "2"))
 MT5_SERVER_UTC_OFFSET_SECONDS = round(MT5_SERVER_UTC_OFFSET_HOURS * 3600)
 MAX_HISTORY_CHUNK_SECONDS = 30 * 24 * 60 * 60
@@ -64,7 +65,7 @@ MYVIEW_CORS_ORIGINS = [
     if origin.strip()
 ]
 firebase_app = None
-SIGNAL_SYMBOL_PATTERN = re.compile(r"^[A-Z0-9._-]{2,20}$")
+SIGNAL_SYMBOL_PATTERN = re.compile(r"^[A-Z0-9._#-]{2,20}$")
 logger = logging.getLogger("myview.notifications")
 _notification_config_warnings: set[str] = set()
 
@@ -181,7 +182,7 @@ def firebase_symbol_key(symbol: str) -> str:
     normalized = symbol.strip().upper()
     if not SIGNAL_SYMBOL_PATTERN.fullmatch(normalized):
         raise HTTPException(status_code=422, detail="Invalid market symbol")
-    return normalized.replace(".", "_dot_")
+    return normalized.replace(".", "_dot_").replace("#", "_hash_")
 
 
 def ensure_terminal() -> object:
@@ -204,10 +205,14 @@ def ensure_terminal() -> object:
     return terminal
 
 
-def ensure_connection(symbol: str) -> None:
+def ensure_connection(symbol: str) -> str:
     ensure_terminal()
-    if not mt5.symbol_select(symbol, True):
-        raise HTTPException(status_code=503, detail=f"MT5 symbol not available: {symbol}")
+    if mt5.symbol_select(symbol, True):
+        return symbol
+    alias = MT5_SYMBOL_ALIASES.get(symbol)
+    if alias and mt5.symbol_select(alias, True):
+        return alias
+    raise HTTPException(status_code=503, detail=f"MT5 symbol not available: {symbol}")
 
 
 def aggregate_mt5_rates(rates, minutes: int) -> list[dict]:
@@ -609,7 +614,7 @@ def fetch_bars(symbol: str, timeframe: str, start: int, end: int) -> list[dict]:
     if start >= end:
         raise HTTPException(status_code=422, detail="Start time must be before end time")
 
-    ensure_connection(symbol)
+    symbol = ensure_connection(symbol)
     rates = []
     chunk_start = start
     while chunk_start < end:
@@ -641,7 +646,7 @@ def fetch_native_bars(symbol: str, timeframe: str, start: int, end: int) -> list
     if start >= end:
         raise HTTPException(status_code=422, detail="Start time must be before end time")
 
-    ensure_connection(symbol)
+    symbol = ensure_connection(symbol)
     rates = mt5.copy_rates_range(
         symbol,
         mt5_timeframes[timeframe],
@@ -680,8 +685,8 @@ def history(
 def latest(symbol: str = "GOLD", timeframe: str = "5m") -> dict:
     if timeframe not in TIMEFRAMES:
         raise HTTPException(status_code=422, detail="Unsupported timeframe")
-    ensure_connection(symbol)
-    rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M1, 0, TIMEFRAMES[timeframe] * 2 + 2)
+    mt5_symbol = ensure_connection(symbol)
+    rates = mt5.copy_rates_from_pos(mt5_symbol, mt5.TIMEFRAME_M1, 0, TIMEFRAMES[timeframe] * 2 + 2)
     if rates is None:
         raise HTTPException(status_code=502, detail=f"MT5 latest history request failed: {mt5.last_error()}")
 
@@ -696,10 +701,10 @@ def backtest(
     start: int = Query(..., ge=0),
     end: int = Query(..., ge=0),
     atr_len: int = Query(14, ge=1, le=100),
-    atr_buffer: float = Query(0.1, ge=0, le=10),
-    sweep_len: int = Query(8, ge=3, le=100),
+    atr_buffer: float = Query(0.15, ge=0, le=10),
+    sweep_len: int = Query(10, ge=3, le=100),
     bos_len: int = Query(5, ge=2, le=50),
-    confirm_bars: int = Query(5, ge=1, le=50),
+    confirm_bars: int = Query(10, ge=1, le=50),
     _access: None = Depends(require_market_access),
 ) -> dict:
     if htf_timeframe not in STRATEGY_TIMEFRAMES:
@@ -745,10 +750,10 @@ def live_signals(
     symbol: str = "GOLD",
     htf_timeframe: str = "5m",
     atr_len: int = Query(14, ge=1, le=100),
-    atr_buffer: float = Query(0.1, ge=0, le=10),
-    sweep_len: int = Query(8, ge=3, le=100),
+    atr_buffer: float = Query(0.15, ge=0, le=10),
+    sweep_len: int = Query(10, ge=3, le=100),
     bos_len: int = Query(5, ge=2, le=50),
-    confirm_bars: int = Query(5, ge=1, le=50),
+    confirm_bars: int = Query(10, ge=1, le=50),
     _access: None = Depends(require_market_access),
 ) -> dict:
     if htf_timeframe not in STRATEGY_TIMEFRAMES:
@@ -758,9 +763,9 @@ def live_signals(
     now = int(dt.datetime.now(dt.timezone.utc).timestamp())
     context_bar_count = atr_len + sweep_len + bos_len + confirm_bars + 50
     raw_bar_count = context_bar_count * ltf_minutes
-    ensure_connection(symbol)
+    mt5_symbol = ensure_connection(symbol)
     rates = mt5.copy_rates_from_pos(
-        symbol,
+        mt5_symbol,
         mt5.TIMEFRAME_M1,
         0,
         raw_bar_count,
@@ -968,9 +973,9 @@ def publish_market_data(
     )
 
     if candles:
-        ensure_connection(symbol)
+        mt5_symbol = ensure_connection(symbol)
         rates = mt5.copy_rates_from_pos(
-            symbol,
+            mt5_symbol,
             mt5.TIMEFRAME_M1,
             0,
             TIMEFRAMES["5m"] * 2 + 2,
@@ -984,7 +989,13 @@ def publish_market_data(
     else:
         bars = fetch_bars(symbol, "5m", cutoff, end)
     if not bars:
-        raise HTTPException(status_code=502, detail="MT5 returned no recent chart data for this symbol")
+        return {
+            "symbol": symbol,
+            "count": len(candles),
+            "updatedAt": end,
+            "available": False,
+            "detail": "No recent MT5 candles; the market may be closed.",
+        }
 
     candles.update({
         str(int(bar["time"])): bar
@@ -995,7 +1006,7 @@ def publish_market_data(
         "candles": candles,
         "updatedAt": end,
     })
-    return {"symbol": symbol, "count": len(candles), "updatedAt": end}
+    return {"symbol": symbol, "count": len(candles), "updatedAt": end, "available": True}
 
 
 @app.get("/api/signals/history")
@@ -1005,10 +1016,10 @@ def signal_history(
     start: int = Query(..., ge=0),
     end: int = Query(..., ge=0),
     atr_len: int = Query(14, ge=1, le=100),
-    atr_buffer: float = Query(0.1, ge=0, le=10),
-    sweep_len: int = Query(8, ge=3, le=100),
+    atr_buffer: float = Query(0.15, ge=0, le=10),
+    sweep_len: int = Query(10, ge=3, le=100),
     bos_len: int = Query(5, ge=2, le=50),
-    confirm_bars: int = Query(5, ge=1, le=50),
+    confirm_bars: int = Query(10, ge=1, le=50),
     _access: None = Depends(require_market_access),
 ) -> dict:
     if htf_timeframe not in STRATEGY_TIMEFRAMES:

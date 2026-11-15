@@ -444,7 +444,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   function chooseSymbol(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const next = symbolInput.trim().toUpperCase()
-    if (/^[A-Z0-9._-]{2,20}$/.test(next)) {
+    if (/^[A-Z0-9._#-]{2,20}$/.test(next)) {
       setSignals([])
       setSymbol(next)
     }

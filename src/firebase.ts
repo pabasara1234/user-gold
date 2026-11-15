@@ -26,5 +26,5 @@ export const adminProfilesDb: Database | null = adminApp && profilesUrl ? getDat
 export const adminUids = new Set((import.meta.env.VITE_FIREBASE_ADMIN_UIDS ?? '').split(',').map((uid) => uid.trim()).filter(Boolean))
 
 export function signalSymbolKey(symbol: string) {
-  return symbol.replaceAll('.', '_dot_')
+  return symbol.replaceAll('.', '_dot_').replaceAll('#', '_hash_')
 }

@@ -52,7 +52,7 @@
           "entry": { ".validate": "newData.isNumber() && newData.val() > 0" },
           "stop": { ".validate": "newData.isNumber() && newData.val() > 0" },
           "target": { ".validate": "newData.isNumber() && newData.val() > 0" },
-          "symbol": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9._-]{2,20}$/)" },
+          "symbol": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9._#-]{2,20}$/)" },
           "source": { ".validate": "newData.val() === 'manual'" },
           "setup": { ".validate": "newData.val() === 'Manual Trade'" },
           "outcome": { ".validate": "newData.val() === 'open'" },
@@ -73,7 +73,7 @@
         ".write": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
         ".validate": "newData.hasChildren(['enabled', 'symbol', 'requestedAt'])",
         "enabled": { ".validate": "newData.isBoolean()" },
-        "symbol": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9._-]{2,20}$/)" },
+        "symbol": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9._#-]{2,20}$/)" },
         "requestedAt": { ".validate": "newData.isNumber()" },
         "$other": { ".validate": false }
       }

@@ -282,5 +282,51 @@ class SignalPublishNotificationTests(unittest.TestCase):
         dispatch.assert_called_once()
 
 
+class SignalSymbolKeyTests(unittest.TestCase):
+    def test_mt5_hash_suffix_maps_to_a_firebase_safe_key(self):
+        self.assertEqual(main.firebase_symbol_key(" gold# "), "GOLD_hash_")
+        self.assertEqual(main.firebase_symbol_key("XAU.USD#"), "XAU_dot_USD_hash_")
+
+    def test_firebase_symbol_key_still_rejects_unsupported_characters(self):
+        with self.assertRaises(HTTPException):
+            main.firebase_symbol_key("GOLD/US")
+
+
+class Mt5SymbolResolutionTests(unittest.TestCase):
+    def test_gold_alias_selects_broker_hash_symbol(self):
+        mt5 = MagicMock()
+        mt5.symbol_select.side_effect = [False, True]
+        with patch("main.ensure_terminal"), patch("main.mt5", mt5):
+            self.assertEqual(main.ensure_connection("GOLD"), "GOLD#")
+
+        self.assertEqual(
+            [call.args for call in mt5.symbol_select.call_args_list],
+            [("GOLD", True), ("GOLD#", True)],
+        )
+
+    def test_unavailable_symbol_still_returns_service_unavailable(self):
+        mt5 = MagicMock()
+        mt5.symbol_select.return_value = False
+        with patch("main.ensure_terminal"), patch("main.mt5", mt5):
+            with self.assertRaises(HTTPException) as error:
+                main.ensure_connection("SILVER")
+
+        self.assertEqual(error.exception.status_code, 503)
+
+
+class MarketPublishTests(unittest.TestCase):
+    def test_closed_market_returns_explicit_no_candles_status(self):
+        market_ref = MagicMock()
+        market_ref.get.return_value = None
+        with patch("main.get_signals_firebase_app", return_value=object()), patch(
+            "main.firebase_db.reference", return_value=market_ref
+        ), patch("main.fetch_bars", return_value=[]):
+            result = main.publish_market_data(main.MarketPublishRequest(symbol="GOLD"), None)
+
+        self.assertFalse(result["available"])
+        self.assertEqual(result["detail"], "No recent MT5 candles; the market may be closed.")
+        market_ref.set.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

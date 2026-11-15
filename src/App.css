@@ -247,6 +247,11 @@
 .signal-filter.sell.active { border-color: #e7c7be; background: #fbf1ee; color: #c45b47; }
 .live-monitor-state { padding: 4px 6px; border: 1px solid #e1e6e3; border-radius: 3px; color: #8a938e; font-family: 'IBM Plex Mono', monospace; font-size: 8px; }
 .live-monitor-state.active { border-color: #d5e8de; background: #f1f7f3; color: #28775f; }
+.signal-session-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0 0 8px; }
+.signal-session-filters > span { margin-right: 3px; color: #89938d; font-family: 'IBM Plex Mono', monospace; font-size: 8px; }
+.signal-session-filter { min-height: 23px; padding: 0 8px; border: 1px solid #e1e6e3; border-radius: 3px; background: #fff; color: #7d8781; font-family: 'IBM Plex Mono', monospace; font-size: 8px; cursor: pointer; }
+.signal-session-filter.active { border-color: #b9d8ca; background: #eff7f2; color: #23755f; }
+.signal-session-filter:focus-visible, .session-result:focus-visible { outline: 2px solid #4da6ff; outline-offset: 2px; }
 .live-signal-list { overflow-x: auto; border: 1px solid #e9ecea; border-radius: 4px; }
 .live-watch-list { margin-bottom: 6px; border-color: #eadbb5; background: #fffdf7; }
 .live-watch-row { color: #8a7241; }
@@ -290,8 +295,9 @@
 .metric strong { color: #2e3933; font-family: 'IBM Plex Mono', monospace; font-size: 17px; font-weight: 500; }
 .metric strong small { margin-left: 4px; color: #89938d; font-size: 9px; font-weight: 400; }
 .session-performance { margin-top: 8px; }
-.session-results-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.session-result { min-width: 0; min-height: 57px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 10px; border: 1px solid #e8ece9; border-radius: 4px; background: #fff; }
+.session-results-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.session-result { min-width: 0; min-height: 57px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 10px; border: 1px solid #e8ece9; border-radius: 4px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.session-result.active { border-color: #b9d8ca; background: #eff7f2; }
 .session-result strong { color: #66726b; font-size: 9px; font-weight: 500; }
 .session-result span { font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
 .session-result small, .session-results-empty { color: #89928d; font-size: 8px; }
@@ -395,6 +401,7 @@ td { height: 35px; color: #4d5852; }
   .live-signal-row { grid-template-columns: 48px minmax(160px, 1.2fr) minmax(110px, 1fr) 130px 70px; gap: 6px; }
   .results-section { margin-top: 13px; }
   .target-results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .session-results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric { min-height: 63px; border-bottom: 1px solid #e8ece9; }
   .metric:nth-child(2n) { border-right: 0; }
@@ -642,7 +649,7 @@ td { height: 35px; color: #4d5852; }
 
 .live-signals-section, .results-section { border-color: var(--line-subtle); }
 .live-signals-heading h2, .results-heading h2 { color: var(--text-primary); }
-.signal-master-toggle, .signal-filter, .live-monitor-state {
+.signal-master-toggle, .signal-filter, .signal-session-filter, .live-monitor-state {
   border-color: var(--line-strong);
   border-radius: 7px;
   background: #101d31;
@@ -653,6 +660,8 @@ td { height: 35px; color: #4d5852; }
   background: #10313a;
   color: #4dd8c4;
 }
+.signal-session-filter.active, .session-result.active { border-color: #1b7a82; background: #10313a; color: #4dd8c4; }
+.session-result.active strong, .session-result.active small { color: #9dcac2; }
 .signal-filter.sell.active { border-color: #7d354a; background: #341a2a; color: #ff8190; }
 .live-signal-list, .signal-history-list, .trade-table-wrap, .metric-grid {
   overflow: hidden;
@@ -684,6 +693,7 @@ td { height: 35px; color: #4d5852; }
 .metric > span { color: #8296b0; }
 .metric strong small { color: #8da1bb; }
 .session-result { border-color: var(--line-subtle); border-radius: 9px; background: #0c1729; }
+.session-result.active { border-color: #1b7a82; background: #10313a; }
 .session-result strong { color: #a4b7cf; }
 .session-result small, .session-results-empty { color: #8296b0; }
 .session-results-empty { border-color: var(--line-strong); border-radius: 9px; }
