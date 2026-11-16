@@ -35,6 +35,18 @@ type ManualTrade = Signal & { id: string; target: number; source: 'manual' }
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number }
 type SessionSummary = { target_r: number; session: string; summary: { wins: number; losses: number; trades: number; win_rate: number } }
 
+function findSignalCandle(candles: Candle[], entryTime: number) {
+  let closest: Candle | undefined
+  for (const candle of candles) {
+    if (candle.time === entryTime) return candle
+    if (!closest || Math.abs(candle.time - entryTime) < Math.abs(closest.time - entryTime)) {
+      closest = candle
+    }
+    if (candle.time > entryTime + 5 * 60) break
+  }
+  return closest && Math.abs(closest.time - entryTime) <= 5 * 60 ? closest : undefined
+}
+
 function chartDate(time: Time) {
   if (typeof time === 'number') return new Date(time * 1000)
   if (typeof time === 'string') return new Date(time)
@@ -430,13 +442,16 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   useEffect(() => {
     const series = candleSeriesRef.current
     if (!series) return
-    const markers = signals.filter((signal) => candles.some((bar) => bar.time === signal.entry_time)).map((signal) => ({
-      time: signal.entry_time as UTCTimestamp,
-      position: signal.direction === 'buy' ? 'belowBar' as const : 'aboveBar' as const,
-      color: signal.direction === 'buy' ? '#10c9b0' : '#ff6678',
-      shape: signal.direction === 'buy' ? 'arrowUp' as const : 'arrowDown' as const,
-      text: signal.direction.toUpperCase(),
-    }))
+    const markers = signals.flatMap((signal) => {
+      const candle = findSignalCandle(candles, signal.entry_time)
+      return candle ? [{
+        time: candle.time as UTCTimestamp,
+        position: signal.direction === 'buy' ? 'belowBar' as const : 'aboveBar' as const,
+        color: signal.direction === 'buy' ? '#10c9b0' : '#ff6678',
+        shape: signal.direction === 'buy' ? 'arrowUp' as const : 'arrowDown' as const,
+        text: signal.direction.toUpperCase(),
+      }] : []
+    }).sort((left, right) => left.time - right.time)
     if (markersRef.current) markersRef.current.setMarkers(markers)
     else markersRef.current = createSeriesMarkers(series, markers)
   }, [candles, signals])
