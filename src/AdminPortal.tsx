@@ -197,8 +197,11 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     setManualBusy(true)
     setManualError('')
     setManualNotice('')
+    let tradeId: string
     try {
       const tradeRef = push(ref(adminProfilesDb, `manualSignals/${signalSymbolKey(symbol)}`))
+      if (!tradeRef.key) throw new Error('Could not create a manual trade ID.')
+      tradeId = tradeRef.key
       await set(tradeRef, {
         direction: manualDirection,
         entry_time: Math.floor(Date.now() / 1000),
@@ -211,12 +214,61 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
         outcome: 'open',
         created_by: user.uid,
       })
-      setManualSymbol(symbol)
-      form.reset()
-      setManualDirection('buy')
-      setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published to the user site.`)
     } catch (reason) {
       setManualError(reason instanceof Error ? reason.message : 'Could not publish the manual trade.')
+      setManualBusy(false)
+      return
+    }
+
+    setManualSymbol(symbol)
+    form.reset()
+    setManualDirection('buy')
+    setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published to the user site.`)
+    try {
+      const token = await user.getIdToken()
+      const response = await fetch(apiUrl('/api/notifications/manual-trade'), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ symbol, trade_id: tradeId }),
+      })
+      if (!response.ok) throw new Error(`Notification API returned ${response.status}.`)
+      const result = await response.json() as {
+        notifications: { email_failed: number; push_failed: number; push_sent: number }
+        push_recipients: number
+        push_pending: boolean
+      }
+      if (
+        !result.notifications
+        || typeof result.notifications.email_failed !== 'number'
+        || typeof result.notifications.push_failed !== 'number'
+        || typeof result.notifications.push_sent !== 'number'
+        || typeof result.push_recipients !== 'number'
+        || typeof result.push_pending !== 'boolean'
+      ) {
+        throw new Error('Notification API returned an invalid response.')
+      }
+      const notificationErrors = []
+      if (result.push_pending || result.notifications.push_failed > 0) {
+        notificationErrors.push('some browser notifications could not be delivered')
+      }
+      if (result.notifications.email_failed > 0) {
+        notificationErrors.push('some email notifications could not be delivered')
+      }
+      if (notificationErrors.length) {
+        setManualError(`Trade published, but ${notificationErrors.join(' and ')}. Check the API notification logs.`)
+      } else if (result.notifications.push_sent > 0) {
+        setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published. Push notifications sent to ${result.notifications.push_sent} device(s).`)
+      } else if (result.push_recipients > 0) {
+        setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published. Its push notification was already processed.`)
+      } else {
+        setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published. No approved member devices have browser notifications enabled.`)
+      }
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : 'Could not send manual trade notifications.'
+      setManualError(`Trade published, but notification dispatch failed: ${message}`)
     } finally {
       setManualBusy(false)
     }

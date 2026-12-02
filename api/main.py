@@ -75,6 +75,11 @@ class SignalPublishRequest(BaseModel):
     signals: list[dict] = Field(default_factory=list)
 
 
+class ManualTradeNotificationRequest(BaseModel):
+    symbol: str = Field(min_length=2, max_length=20)
+    trade_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class MarketPublishRequest(BaseModel):
     symbol: str = Field(min_length=2, max_length=20)
 
@@ -370,27 +375,31 @@ def _send_signal_email(recipient: str, symbol: str, signal: dict) -> None:
         raise RuntimeError("SMTP notification settings are incomplete")
 
     direction = str(signal["direction"]).upper()
+    notification_type = "manual trade" if signal.get("source") == "manual" else "signal"
     entry_time = dt.datetime.fromtimestamp(
         int(signal["entry_time"]), dt.timezone.utc
     ).astimezone(dt.timezone(dt.timedelta(hours=5, minutes=30)))
     message = EmailMessage()
-    message["Subject"] = f"NextGen Gold {direction} signal: {symbol}"
+    message["Subject"] = f"NextGen Gold {direction} {notification_type}: {symbol}"
     message["From"] = settings["sender"]
     message["To"] = recipient
-    message.set_content(
-        "\n".join((
-            f"A new {direction} signal is available on NextGen Gold.",
-            "",
-            f"Symbol: {symbol}",
-            f"Setup: {signal.get('setup') or 'Sweep + BOS'}",
-            f"Time (Sri Lanka): {entry_time:%Y-%m-%d %H:%M}",
-            f"Entry: {float(signal['entry']):.2f}",
-            f"Stop loss: {float(signal['stop']):.2f}",
-            f"Open your approved signal desk: {os.getenv('SIGNAL_DESK_URL', 'https://pabasara1234.github.io/user-gold/')}",
-            "",
-            "Signals are informational and are not financial advice.",
-        ))
-    )
+    message_lines = [
+        f"A new {direction} {notification_type} is available on NextGen Gold.",
+        "",
+        f"Symbol: {symbol}",
+        f"Setup: {signal.get('setup') or 'Sweep + BOS'}",
+        f"Time (Sri Lanka): {entry_time:%Y-%m-%d %H:%M}",
+        f"Entry: {float(signal['entry']):.2f}",
+        f"Stop loss: {float(signal['stop']):.2f}",
+    ]
+    if signal.get("source") == "manual" and isinstance(signal.get("target"), (int, float)):
+        message_lines.append(f"Take profit: {float(signal['target']):.2f}")
+    message_lines.extend((
+        f"Open your approved signal desk: {os.getenv('SIGNAL_DESK_URL', 'https://pabasara1234.github.io/user-gold/')}",
+        "",
+        "Signals and manual trades are informational and are not financial advice.",
+    ))
+    message.set_content("\n".join(message_lines))
 
     context = ssl.create_default_context()
     if settings["use_ssl"]:
@@ -443,15 +452,22 @@ def _send_web_push(subscription: dict, symbol: str, signal: dict) -> None:
     if not Path(private_key_file).is_file():
         raise RuntimeError("Web Push VAPID private key file is unavailable")
 
+    is_manual_trade = signal.get("source") == "manual"
+    body = [
+        str(signal.get("setup") or "Sweep + BOS"),
+        f"Entry {float(signal['entry']):.2f}",
+        f"SL {float(signal['stop']):.2f}",
+    ]
+    if is_manual_trade and isinstance(signal.get("target"), (int, float)):
+        body.append(f"TP {float(signal['target']):.2f}")
     payload = {
-        "title": f"NextGen Gold · {str(signal['direction']).upper()} {symbol}",
-        "body": (
-            f"{signal.get('setup') or 'Sweep + BOS'} · "
-            f"Entry {float(signal['entry']):.2f} · "
-            f"SL {float(signal['stop']):.2f}"
+        "title": (
+            f"NextGen Gold · {'Manual ' if is_manual_trade else ''}"
+            f"{str(signal['direction']).upper()} {symbol}"
         ),
+        "body": " · ".join(body),
         "url": "/user-gold/",
-        "tag": f"signal-{int(signal['entry_time'])}-{signal['direction']}",
+        "tag": f"{'manual' if is_manual_trade else 'signal'}-{int(signal['entry_time'])}-{signal['direction']}",
     }
     webpush(
         subscription_info=subscription,
@@ -475,8 +491,10 @@ def _dispatch_signal_notifications(
     signal_id: str,
     signal: dict,
     dispatch: dict,
+    dispatch_collection: str = "notificationDispatch",
 ) -> dict[str, int]:
     result = {"email_sent": 0, "email_failed": 0, "push_sent": 0, "push_failed": 0}
+    dispatch_path = f"{dispatch_collection}/{symbol_key}/{signal_id}"
     users = _approved_notification_users(signal_app)
     email_recipients = dispatch.get("emailRecipients", [])
     email_sent = dispatch.get("emailSent", {})
@@ -493,32 +511,32 @@ def _dispatch_signal_notifications(
             profile = users.get(uid)
             if not profile:
                 firebase_db.reference(
-                    f"notificationDispatch/{symbol_key}/{signal_id}/emailSent/{uid}",
+                    f"{dispatch_path}/emailSent/{uid}",
                     app=signal_app,
                 ).set(True)
                 continue
             if _smtp_configuration() is None:
                 firebase_db.reference(
-                    f"notificationDispatch/{symbol_key}/{signal_id}/emailAttemptedAt/{uid}",
+                    f"{dispatch_path}/emailAttemptedAt/{uid}",
                     app=signal_app,
                 ).set(now)
                 result["email_failed"] += 1
-                _warn_notification_configuration_once("smtp", "Signal email notifications are pending: SMTP is not configured.")
+                _warn_notification_configuration_once("smtp", "Email notifications are pending: SMTP is not configured.")
                 continue
             try:
                 firebase_db.reference(
-                    f"notificationDispatch/{symbol_key}/{signal_id}/emailAttemptedAt/{uid}",
+                    f"{dispatch_path}/emailAttemptedAt/{uid}",
                     app=signal_app,
                 ).set(now)
                 _send_signal_email(profile["email"].strip(), symbol, signal)
                 firebase_db.reference(
-                    f"notificationDispatch/{symbol_key}/{signal_id}/emailSent/{uid}",
+                    f"{dispatch_path}/emailSent/{uid}",
                     app=signal_app,
                 ).set(True)
                 result["email_sent"] += 1
             except Exception:
                 logger.exception(
-                    "Could not send signal email for %s to approved user %s",
+                    "Could not send email notification for %s to approved user %s",
                     signal_id,
                     uid,
                 )
@@ -547,29 +565,29 @@ def _dispatch_signal_notifications(
                 ).get()
                 if not isinstance(subscription, dict):
                     firebase_db.reference(
-                        f"notificationDispatch/{symbol_key}/{signal_id}/pushSent/{uid}/{subscription_id}",
+                        f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
                         app=signal_app,
                     ).set(True)
                     continue
                 if not push_is_configured:
                     firebase_db.reference(
-                        f"notificationDispatch/{symbol_key}/{signal_id}/pushAttemptedAt/{uid}/{subscription_id}",
+                        f"{dispatch_path}/pushAttemptedAt/{uid}/{subscription_id}",
                         app=signal_app,
                     ).set(now)
                     result["push_failed"] += 1
                     _warn_notification_configuration_once(
                         "webpush",
-                        "Signal browser notifications are pending: Web Push VAPID settings are incomplete.",
+                        "Browser notifications are pending: Web Push VAPID settings are incomplete.",
                     )
                     continue
                 try:
                     firebase_db.reference(
-                        f"notificationDispatch/{symbol_key}/{signal_id}/pushAttemptedAt/{uid}/{subscription_id}",
+                        f"{dispatch_path}/pushAttemptedAt/{uid}/{subscription_id}",
                         app=signal_app,
                     ).set(now)
                     _send_web_push(subscription, symbol, signal)
                     firebase_db.reference(
-                        f"notificationDispatch/{symbol_key}/{signal_id}/pushSent/{uid}/{subscription_id}",
+                        f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
                         app=signal_app,
                     ).set(True)
                     result["push_sent"] += 1
@@ -581,18 +599,18 @@ def _dispatch_signal_notifications(
                             app=signal_app,
                         ).delete()
                         firebase_db.reference(
-                            f"notificationDispatch/{symbol_key}/{signal_id}/pushSent/{uid}/{subscription_id}",
+                            f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
                             app=signal_app,
                         ).set(True)
                     logger.exception(
-                        "Could not deliver web push for signal %s to approved user %s",
+                        "Could not deliver web push notification for %s to approved user %s",
                         signal_id,
                         uid,
                     )
                     result["push_failed"] += 1
                 except Exception:
                     logger.exception(
-                        "Could not deliver web push for signal %s to approved user %s",
+                        "Could not deliver web push notification for %s to approved user %s",
                         signal_id,
                         uid,
                     )
@@ -943,6 +961,82 @@ def publish_signals(
         "count": len(recent),
         "new_signals": len(new_signal_ids),
         "notifications": notification_results,
+    }
+
+
+@app.post("/api/notifications/manual-trade")
+def notify_manual_trade(
+    payload: ManualTradeNotificationRequest,
+    _access: None = Depends(require_admin_access),
+) -> dict:
+    symbol = payload.symbol.strip().upper()
+    symbol_key = firebase_symbol_key(symbol)
+    signal_app = get_signals_firebase_app()
+    trade = firebase_db.reference(
+        f"manualSignals/{symbol_key}/{payload.trade_id}", app=signal_app
+    ).get()
+    if not isinstance(trade, dict) or trade.get("source") != "manual":
+        raise HTTPException(status_code=404, detail="Manual trade was not found")
+    if trade.get("symbol") != symbol:
+        raise HTTPException(status_code=422, detail="Manual trade symbol does not match")
+    if trade.get("direction") not in {"buy", "sell"} or any(
+        isinstance(trade.get(field), bool)
+        or not isinstance(trade.get(field), (int, float))
+        for field in ("entry_time", "entry", "stop", "target")
+    ):
+        raise HTTPException(status_code=422, detail="Manual trade details are invalid")
+
+    dispatch_ref = firebase_db.reference(
+        f"manualNotificationDispatch/{symbol_key}/{payload.trade_id}",
+        app=signal_app,
+    )
+    dispatch = dispatch_ref.get()
+    if not isinstance(dispatch, dict):
+        dispatch = _new_notification_dispatch(
+            signal_app, int(dt.datetime.now(dt.timezone.utc).timestamp())
+        )
+        dispatch_ref.set(dispatch)
+
+    notification_results = {
+        "email_sent": 0,
+        "email_failed": 0,
+        "push_sent": 0,
+        "push_failed": 0,
+    }
+    if _has_pending_notification(dispatch):
+        notification_results = _dispatch_signal_notifications(
+            signal_app,
+            symbol,
+            symbol_key,
+            payload.trade_id,
+            trade,
+            dispatch,
+            dispatch_collection="manualNotificationDispatch",
+        )
+
+    latest_dispatch = dispatch_ref.get()
+    latest_dispatch = latest_dispatch if isinstance(latest_dispatch, dict) else dispatch
+    push_recipients = latest_dispatch.get("pushRecipients", {})
+    push_sent = latest_dispatch.get("pushSent", {})
+    push_recipient_count = 0
+    push_pending = False
+    if isinstance(push_recipients, dict):
+        for uid, subscription_ids in push_recipients.items():
+            if not isinstance(subscription_ids, list):
+                continue
+            push_recipient_count += len(subscription_ids)
+            sent_for_user = push_sent.get(str(uid), {}) if isinstance(push_sent, dict) else {}
+            if any(
+                not isinstance(sent_for_user, dict)
+                or sent_for_user.get(str(subscription_id)) is not True
+                for subscription_id in subscription_ids
+            ):
+                push_pending = True
+
+    return {
+        "notifications": notification_results,
+        "push_recipients": push_recipient_count,
+        "push_pending": push_pending,
     }
 
 

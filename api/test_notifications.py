@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import socket
 import unittest
@@ -124,6 +125,31 @@ class SignalNotificationDeliveryTests(unittest.TestCase):
         self.assertIn("Entry: 2000.00", message.get_content())
         smtp_context.starttls.assert_called_once()
 
+    def test_manual_trade_email_includes_manual_label_and_take_profit(self):
+        smtp_context = MagicMock()
+        manual_trade = {
+            **self.signal,
+            "source": "manual",
+            "setup": "Manual Trade",
+            "target": 2010.0,
+        }
+        with patch(
+            "main._smtp_configuration",
+            return_value={
+                "host": "smtp.example.com",
+                "port": 587,
+                "sender": "signals@example.com",
+                "username": "",
+                "password": "",
+                "use_ssl": False,
+            },
+        ), patch("main.smtplib.SMTP", return_value=smtp_context):
+            main._send_signal_email("user@example.com", "GOLD", manual_trade)
+
+        message = smtp_context.send_message.call_args.args[0]
+        self.assertIn("manual trade", message["Subject"])
+        self.assertIn("Take profit: 2010.00", message.get_content())
+
     def test_dispatch_sends_to_queued_approved_email_and_push_targets_once(self):
         profiles = {
             "users": {
@@ -174,6 +200,29 @@ class SignalNotificationDeliveryTests(unittest.TestCase):
         send_push.assert_called_once_with(
             profiles["users/member/pushSubscriptions/browser"], "GOLD", self.signal
         )
+
+    def test_manual_trade_push_includes_manual_label_and_take_profit(self):
+        manual_trade = {
+            **self.signal,
+            "source": "manual",
+            "setup": "Manual Trade",
+            "target": 2010.0,
+        }
+        environment = {
+            "WEB_PUSH_VAPID_PRIVATE_KEY_FILE": "C:\\keys\\vapid.pem",
+            "WEB_PUSH_VAPID_SUBJECT": "mailto:notifications@example.com",
+        }
+        with patch.dict(os.environ, environment, clear=True), patch(
+            "main.Path.is_file", return_value=True
+        ), patch("main._validate_push_endpoint"), patch("main.webpush") as send_push:
+            main._send_web_push(
+                {"endpoint": "https://push.example.com/"}, "GOLD", manual_trade
+            )
+
+        payload = json.loads(send_push.call_args.kwargs["data"])
+        self.assertIn("Manual", payload["title"])
+        self.assertIn("TP 2010.00", payload["body"])
+        self.assertTrue(payload["tag"].startswith("manual-"))
 
 
 class PushSubscriptionEndpointTests(unittest.TestCase):
@@ -280,6 +329,87 @@ class SignalPublishNotificationTests(unittest.TestCase):
         self.assertEqual(first["new_signals"], 1)
         self.assertEqual(second["new_signals"], 0)
         dispatch.assert_called_once()
+
+
+class ManualTradeNotificationTests(unittest.TestCase):
+    def test_admin_notification_dispatch_uses_stored_manual_trade_and_separate_queue(self):
+        trade = {
+            "direction": "buy",
+            "entry_time": 1704133800,
+            "entry": 2000.0,
+            "stop": 1995.0,
+            "target": 2010.0,
+            "symbol": "GOLD",
+            "source": "manual",
+        }
+        dispatch = {
+            "emailRecipients": [],
+            "emailSent": {},
+            "pushRecipients": {"member": ["browser"]},
+            "pushSent": {"member": {"browser": True}},
+        }
+        trade_ref = MagicMock()
+        trade_ref.get.return_value = trade
+        dispatch_ref = MagicMock()
+        dispatch_ref.get.side_effect = [None, dispatch]
+        references = {
+            "manualSignals/GOLD/manual-id": trade_ref,
+            "manualNotificationDispatch/GOLD/manual-id": dispatch_ref,
+        }
+        notification_results = {
+            "email_sent": 0,
+            "email_failed": 0,
+            "push_sent": 1,
+            "push_failed": 0,
+        }
+        payload = main.ManualTradeNotificationRequest(
+            symbol="GOLD", trade_id="manual-id"
+        )
+
+        with patch("main.get_signals_firebase_app", return_value=object()), patch(
+            "main.firebase_db.reference",
+            side_effect=lambda path, app=None: references[path],
+        ), patch("main._new_notification_dispatch", return_value={
+            "emailRecipients": [],
+            "emailSent": {},
+            "pushRecipients": {"member": ["browser"]},
+            "pushSent": {},
+        }) as create_dispatch, patch(
+            "main._has_pending_notification", return_value=True
+        ), patch(
+            "main._dispatch_signal_notifications",
+            return_value=notification_results,
+        ) as send_notifications:
+            result = main.notify_manual_trade(payload, None)
+
+        self.assertEqual(result, {
+            "notifications": notification_results,
+            "push_recipients": 1,
+            "push_pending": False,
+        })
+        create_dispatch.assert_called_once()
+        dispatch_ref.set.assert_called_once()
+        send_notifications.assert_called_once()
+        self.assertEqual(
+            send_notifications.call_args.kwargs["dispatch_collection"],
+            "manualNotificationDispatch",
+        )
+
+    def test_notification_endpoint_rejects_non_manual_records(self):
+        trade_ref = MagicMock()
+        trade_ref.get.return_value = {"source": "engine"}
+        with patch("main.get_signals_firebase_app", return_value=object()), patch(
+            "main.firebase_db.reference", return_value=trade_ref
+        ):
+            with self.assertRaises(HTTPException) as error:
+                main.notify_manual_trade(
+                    main.ManualTradeNotificationRequest(
+                        symbol="GOLD", trade_id="signal-id"
+                    ),
+                    None,
+                )
+
+        self.assertEqual(error.exception.status_code, 404)
 
 
 class SignalSymbolKeyTests(unittest.TestCase):
