@@ -12,7 +12,7 @@ import {
   TickMarkType,
 } from 'lightweight-charts'
 import { get, onValue, ref, remove, set } from 'firebase/database'
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, CircleAlert, LogOut, LockKeyhole, RefreshCw, ShieldCheck, UserRound, X } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, CircleAlert, CreditCard, House, Info, LogOut, LockKeyhole, RefreshCw, Settings, ShieldCheck, Star, UserRound, X } from 'lucide-react'
 import { AuthProvider } from './auth'
 import { useAuth, type UserProfile } from './auth-context'
 import { firebaseReady, profilesDb, signalSymbolKey } from './firebase'
@@ -28,12 +28,41 @@ type Signal = {
   result_r?: number
   session_name?: string | null
   setup?: string
+  signal_strength?: string
+  key_source?: string
   symbol?: string
   source?: string
 }
 type ManualTrade = Signal & { id: string; target: number; source: 'manual' }
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number }
 type SessionSummary = { target_r: number; session: string; summary: { wins: number; losses: number; trades: number; win_rate: number } }
+const memberNavItems = [
+  { id: 'home', label: 'Home', icon: House },
+  { id: 'analysis', label: 'Analysis', icon: ChartNoAxesCombined },
+  { id: 'guide', label: 'Guide', icon: BookOpen },
+  { id: 'plans', label: 'Plans', icon: CreditCard },
+  { id: 'about', label: 'About', icon: Info },
+  { id: 'settings', label: 'Settings', icon: Settings },
+] as const
+type MemberPage = typeof memberNavItems[number]['id']
+
+function getMemberPage(): MemberPage {
+  const page = new URLSearchParams(window.location.search).get('page')
+  return memberNavItems.find((item) => item.id === page)?.id ?? 'home'
+}
+
+function memberPageHref(page: MemberPage) {
+  return page === 'home' ? appPath() : `${appPath()}?page=${page}`
+}
+
+const memberPageTitles: Record<MemberPage, { title: string; description: string }> = {
+  home: { title: 'Market overview', description: 'Your live chart and confirmed signals.' },
+  analysis: { title: 'Trade analysis', description: 'Review strategy levels and historical session performance.' },
+  guide: { title: 'Signal guide', description: 'Learn how to read the signal desk.' },
+  plans: { title: 'Membership plans', description: 'Review available member access plans.' },
+  about: { title: 'About NextGen Gold', description: 'Learn about the app and the team behind it.' },
+  settings: { title: 'Account settings', description: 'Manage your profile and password.' },
+}
 
 function findSignalCandle(candles: Candle[], entryTime: number) {
   let closest: Candle | undefined
@@ -121,13 +150,15 @@ function AccessForm() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [busy, setBusy] = useState(false)
   const [resetBusy, setResetBusy] = useState(false)
-  const [email, setEmail] = useState('')
+  const [loginEmail, setLoginEmail] = useState('')
+  const [registerEmail, setRegisterEmail] = useState('')
   const [formError, setFormError] = useState('')
   const [formNotice, setFormNotice] = useState('')
   const [resetMessage, setResetMessage] = useState('')
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>, submittedMode: 'login' | 'register') {
     event.preventDefault()
+    setMode(submittedMode)
     setBusy(true)
     setFormError('')
     setFormNotice('')
@@ -135,9 +166,9 @@ function AccessForm() {
     clearError()
     const data = new FormData(event.currentTarget)
     try {
-      const email = String(data.get('email') ?? '')
+      const email = String(data.get('email') ?? '').trim()
       const password = String(data.get('password') ?? '')
-      if (mode === 'login') await login(email, password)
+      if (submittedMode === 'login') await login(email, password)
       else {
         const fullName = String(data.get('fullName') ?? '').trim()
         const phone = String(data.get('phone') ?? '').trim()
@@ -154,7 +185,7 @@ function AccessForm() {
   }
 
   async function sendResetLink() {
-    if (!email.trim()) {
+    if (!loginEmail.trim()) {
       setFormError('Enter your email address first.')
       return
     }
@@ -162,7 +193,7 @@ function AccessForm() {
     setFormError('')
     setResetMessage('')
     try {
-      await resetPassword(email)
+      await resetPassword(loginEmail)
       setResetMessage('If this email has an account, a password reset link has been sent.')
     } catch {
       setResetMessage('Could not send the reset email. Check your email address and try again.')
@@ -171,25 +202,44 @@ function AccessForm() {
     }
   }
 
-  return <main className="auth-screen">
-    <div className="auth-visual"><div className="visual-grid" /><Brand /><div className="visual-copy"><span className="eyebrow">MT5 · MARKET SIGNALS</span><h1>Read the market.<br /><em>Trade your plan.</em></h1><p>Live setup levels, chart context, and session performance in one quiet workspace.</p></div><div className="visual-foot"><span>NEXTGEN GOLD SIGNAL DESK</span><span>READ-ONLY MARKET DATA</span></div></div>
-    <section className="auth-side"><div className="mobile-brand"><Brand /></div><div className="auth-form-wrap"><span className="eyebrow">{mode === 'login' ? 'MEMBER ACCESS' : 'NEW ACCOUNT'}</span><h2>{mode === 'login' ? 'Welcome back' : 'Request access'}</h2><p className="auth-subtitle">{mode === 'login' ? 'Sign in to your approved account.' : 'Create your profile. An administrator must approve access.'}</p>
-      <form className="auth-form" onSubmit={(event) => void submit(event)}>
-        {mode === 'register' && <>
+  function switchMode(nextMode: 'login' | 'register') {
+    setMode(nextMode)
+    setFormError('')
+    setFormNotice('')
+    setResetMessage('')
+    clearError()
+  }
+
+  return <main className="auth-screen member-auth-screen">
+    <section className="auth-panels" aria-label="Member access">
+      <article className={`auth-form-wrap auth-card login-card ${mode === 'login' ? 'active-card' : ''}`}>
+        <div className="auth-card-heading"><span className="eyebrow">MEMBER ACCESS</span><h1>Welcome back</h1><p className="auth-subtitle">Log in to your account.</p></div>
+        <form className="auth-form" onSubmit={(event) => void submit(event, 'login')}>
+          <label>Email address<input name="email" autoComplete="email" type="email" required maxLength={254} value={loginEmail} onChange={(event) => { setLoginEmail(event.target.value); setResetMessage('') }} /></label>
+          <label>Password<input name="password" autoComplete="current-password" type="password" required minLength={8} /></label>
+          <button className="forgot-password" type="button" disabled={resetBusy} onClick={() => void sendResetLink()}>{resetBusy ? 'Sending reset link…' : 'Forgot password?'}</button>
+          {(mode === 'login' && (formError || error)) && <div className="form-error" role="alert"><CircleAlert size={15} />{formError || error}</div>}
+          {resetMessage && <p className="reset-message" role="status">{resetMessage}</p>}
+          <button className="primary-button" type="submit" disabled={busy}>{busy && mode === 'login' ? 'Please wait…' : 'Login'}</button>
+        </form>
+        <div className="auth-switch"><span>Don't have an account?</span><button type="button" onClick={() => switchMode('register')}>Sign up</button></div>
+        <p className="privacy-note"><LockKeyhole size={13} /> Passwords are handled by Firebase Authentication.</p>
+      </article>
+      <article className={`auth-form-wrap auth-card register-card ${mode === 'register' ? 'active-card' : ''}`}>
+        <div className="auth-card-heading"><span className="eyebrow">NEW MEMBER</span><h2>Create your account</h2><p className="auth-subtitle">Request access to the signal desk.</p></div>
+        <form className="auth-form" onSubmit={(event) => void submit(event, 'register')}>
           <label>Full name<input name="fullName" autoComplete="name" required maxLength={100} /></label>
           <div className="form-two"><label>Phone number<input name="phone" autoComplete="tel" type="tel" required maxLength={24} /></label><label>NIC number<input name="nic" autoComplete="off" required minLength={8} maxLength={15} /></label></div>
-        </>}
-        <label>Email address<input name="email" autoComplete="email" type="email" required maxLength={254} value={email} onChange={(event) => { setEmail(event.target.value); setResetMessage('') }} /></label>
-        <label>Password<input name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} type="password" required minLength={8} /></label>
-        {mode === 'login' && <button className="forgot-password" type="button" disabled={resetBusy} onClick={() => void sendResetLink()}>{resetBusy ? 'Sending reset link…' : 'Forgot password?'}</button>}
-        {(formError || error) && <div className="form-error" role="alert"><CircleAlert size={15} />{formError || error}</div>}
-        {formNotice && <p className="reset-message" role="status">{formNotice}</p>}
-        {resetMessage && <p className="reset-message" role="status">{resetMessage}</p>}
-        <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
-      </form>
-      <div className="auth-switch">{mode === 'login' ? 'Need an account?' : 'Already registered?'} <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setFormError(''); setFormNotice(''); setResetMessage(''); clearError() }}>{mode === 'login' ? 'Request access' : 'Sign in'}</button></div>
-      <p className="privacy-note"><LockKeyhole size={13} /> Passwords are handled by Firebase Authentication.</p>
-    </div><span className="auth-copyright">NEXTGEN GOLD <b>·</b> SIGNALS ARE FOR INFORMATION ONLY</span></section>
+          <label>Email address<input name="email" autoComplete="email" type="email" required maxLength={254} value={registerEmail} onChange={(event) => setRegisterEmail(event.target.value)} /></label>
+          <label>Password<input name="password" autoComplete="new-password" type="password" required minLength={8} /></label>
+          {(mode === 'register' && formError) && <div className="form-error" role="alert"><CircleAlert size={15} />{formError}</div>}
+          {formNotice && <p className="reset-message" role="status">{formNotice}</p>}
+          <button className="primary-button" type="submit" disabled={busy}>{busy && mode === 'register' ? 'Please wait…' : 'Sign up'}</button>
+        </form>
+        <div className="auth-switch"><span>Already have an account?</span><button type="button" onClick={() => switchMode('login')}>Log in</button></div>
+      </article>
+    </section>
+    <span className="auth-copyright">NEXTGEN GOLD <b>·</b> SIGNALS ARE FOR INFORMATION ONLY</span>
   </main>
 }
 
@@ -210,10 +260,10 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [chartState, setChartState] = useState('Loading market data')
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
-  const [profileOpen, setProfileOpen] = useState(false)
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushMessage, setPushMessage] = useState('')
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [signalNotice, setSignalNotice] = useState<Signal | null>(null)
   const chartNode = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
@@ -223,6 +273,25 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   const chartInitializedRef = useRef(false)
   const seenSignalIdsRef = useRef<{ symbol: string; ids: Set<string> } | null>(null)
   const latestSignals = useMemo(() => [...signals].sort((a, b) => b.entry_time - a.entry_time).slice(0, 3), [signals])
+  const currentPage = getMemberPage()
+  const renderMemberNav = (className: string) => <nav className={className} aria-label="Member navigation">
+    {memberNavItems.map((item) => {
+      const Icon = item.icon
+      return <a key={item.id} href={memberPageHref(item.id)} aria-current={currentPage === item.id ? 'page' : undefined} aria-label={item.label}><Icon aria-hidden="true" /><small>{item.label}</small></a>
+    })}
+  </nav>
+  const renderMobileNav = () => <nav className="mobile-member-nav" aria-label="Member navigation">
+    <div className="mobile-more-menu" id="mobile-more-menu" hidden={!mobileMenuOpen}>
+      <span className="mobile-more-heading">PAGES</span>
+      {memberNavItems.filter((item) => item.id !== 'home' && item.id !== 'settings').map((item) => {
+        const Icon = item.icon
+        return <a key={item.id} href={memberPageHref(item.id)} aria-current={currentPage === item.id ? 'page' : undefined}><Icon aria-hidden="true" /><span>{item.label}</span></a>
+      })}
+    </div>
+    <button className="mobile-more-trigger" type="button" aria-label="Open additional pages" aria-expanded={mobileMenuOpen} aria-controls="mobile-more-menu" onClick={() => setMobileMenuOpen((open) => !open)}><span><Star aria-hidden="true" /></span></button>
+    <a className="mobile-home-link" href={memberPageHref('home')} aria-label="Home" aria-current={currentPage === 'home' ? 'page' : undefined}><span className="mobile-home-icon"><House aria-hidden="true" /></span></a>
+    <a className="mobile-settings-link" href={memberPageHref('settings')} aria-label="Account settings" aria-current={currentPage === 'settings' ? 'page' : undefined}><span><UserRound aria-hidden="true" /></span></a>
+  </nav>
 
   useEffect(() => {
     let active = true
@@ -393,16 +462,16 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
     if (!chartNode.current) return
     const chart = createChart(chartNode.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: '#080f1e' }, textColor: '#9aacc5', fontFamily: 'DM Mono, monospace', fontSize: 10 },
+      layout: { background: { type: ColorType.Solid, color: '#ffffff' }, textColor: '#52644d', fontFamily: 'DM Mono, monospace', fontSize: 10 },
       localization: { locale: 'en-GB', timeFormatter: formatColomboTime },
-      grid: { vertLines: { color: '#1b2b43' }, horzLines: { color: '#1b2b43' } },
-      rightPriceScale: { borderColor: '#263b58' },
-      timeScale: { borderColor: '#263b58', timeVisible: true, secondsVisible: false, tickMarkFormatter: formatColomboTick },
-      crosshair: { vertLine: { color: '#52708f' }, horzLine: { color: '#52708f' } },
+      grid: { vertLines: { color: '#edf1e9' }, horzLines: { color: '#edf1e9' } },
+      rightPriceScale: { borderColor: '#dce4d8' },
+      timeScale: { borderColor: '#dce4d8', timeVisible: true, secondsVisible: false, tickMarkFormatter: formatColomboTick },
+      crosshair: { vertLine: { color: '#1F7D53' }, horzLine: { color: '#1F7D53' } },
     })
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: '#70c8ff', downColor: '#ff6678', borderVisible: false,
-      wickUpColor: '#70c8ff', wickDownColor: '#ff6678',
+      upColor: '#1F7D53', downColor: '#c65e4b', borderVisible: false,
+      wickUpColor: '#255F38', wickDownColor: '#c65e4b',
     })
     chartRef.current = chart
     candleSeriesRef.current = series
@@ -447,7 +516,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
       return candle ? [{
         time: candle.time as UTCTimestamp,
         position: signal.direction === 'buy' ? 'belowBar' as const : 'aboveBar' as const,
-        color: signal.direction === 'buy' ? '#10c9b0' : '#ff6678',
+        color: signal.direction === 'buy' ? '#1F7D53' : '#c65e4b',
         shape: signal.direction === 'buy' ? 'arrowUp' as const : 'arrowDown' as const,
         text: signal.direction.toUpperCase(),
       }] : []
@@ -547,32 +616,71 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
     }
   }
 
-  return <div className="desk-shell">
-    <header className="desk-topbar"><a className="brand" href={appPath()} aria-label="NextGen Gold Signal Desk"><img className="brand-logo" src={appPath('nextgen-gold-logo.png')} alt="" /><span className="brand-name">NextGen Gold</span><i /> <small>SIGNAL DESK</small></a><div className="topbar-actions"><span className="connection-label"><i /> LIVE ENGINE</span>{isAdmin && <a className="icon-control" href={appPath('admin.html')} aria-label="Admin management" title="Admin management"><ShieldCheck size={16} /></a>}<button className={`icon-control ${pushEnabled ? 'alerts-enabled' : ''}`} type="button" aria-label={pushEnabled ? 'Turn off browser notifications' : 'Enable browser notifications'} title={pushEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'} onClick={() => void toggleBrowserNotifications()} disabled={pushBusy}><Bell size={16} /></button><button className="icon-control" type="button" aria-label="Account settings" title="Account settings" onClick={() => setProfileOpen(true)}><UserRound size={17} /></button><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={17} /></button></div></header>
+  return <div className="desk-shell member-site">
+    <header className="desk-topbar member-topbar"><a className="brand" href={appPath()} aria-label="NextGen Signal Desk"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span></a>{renderMemberNav('desktop-member-nav')}<div className="topbar-actions"><span className="connection-label"><i /> LIVE ENGINE</span>{isAdmin && <a className="icon-control" href={appPath('admin.html')} aria-label="Admin management" title="Admin management"><ShieldCheck size={16} /></a>}<button className={`icon-control ${pushEnabled ? 'alerts-enabled' : ''}`} type="button" aria-label={pushEnabled ? 'Turn off browser notifications' : 'Enable browser notifications'} title={pushEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'} onClick={() => void toggleBrowserNotifications()} disabled={pushBusy}><Bell size={16} /></button><a className="icon-control account-settings-control" href={memberPageHref('settings')} aria-label="Account settings" title="Account settings"><UserRound size={17} /></a><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={17} /></button></div></header>
     {pushMessage && <div className="notification-preference" role="status">{pushMessage}<button type="button" aria-label="Dismiss notification message" onClick={() => setPushMessage('')}><X size={14} /></button></div>}
     <main className="desk-content">
-      <div className="desk-title-row"><div><span className="eyebrow">MARKET OVERVIEW <b>/</b> {symbol}</span><h1>Signal desk</h1><p>Read-only market context and confirmed strategy levels.</p></div><form className="symbol-picker" onSubmit={chooseSymbol}><label htmlFor="symbol-input">SYMBOL</label><input id="symbol-input" value={symbolInput} onChange={(event) => setSymbolInput(event.target.value)} aria-label="Market symbol" /><button type="submit" title="Load symbol" aria-label="Load symbol"><RefreshCw size={15} /></button></form></div>
-      <section className="market-layout">
-        <div className="market-chart-panel"><div className="panel-heading"><div><span className="eyebrow">{symbol} · M5</span><h2>Price action</h2></div><span className="readonly-tag">READ ONLY</span></div><div className="market-chart-wrap"><div className="market-chart" ref={chartNode} />{chartState && <div className="chart-overlay-state"><Activity size={18} /><span>{chartState}</span></div>}</div><div className="chart-note"><span>MT5 market feed <b>·</b> 5-minute candles</span><span>{updatedAt ? `Updated ${updatedAt.toLocaleTimeString()}` : 'Awaiting feed'}</span></div></div>
+      <div className="desk-title-row page-title-row"><div><span className="eyebrow">{currentPage === 'home' ? <>MARKET OVERVIEW <b>/</b> {symbol}</> : `MEMBER AREA / ${memberNavItems.find((item) => item.id === currentPage)?.label.toUpperCase()}`}</span><h1>{currentPage === 'home' ? `Good day, ${profile.fullName.split(' ')[0]}` : memberPageTitles[currentPage].title}</h1><p>{currentPage === 'home' ? 'Your live GOLD chart, confirmed signals, and market context in one place.' : memberPageTitles[currentPage].description}</p></div>{currentPage === 'home' && <form className="symbol-picker" onSubmit={chooseSymbol}><label htmlFor="symbol-input">SYMBOL</label><input id="symbol-input" value={symbolInput} onChange={(event) => setSymbolInput(event.target.value)} aria-label="Market symbol" /><button type="submit" title="Load symbol" aria-label="Load symbol"><RefreshCw size={15} /></button></form>}</div>
+      {currentPage === 'home' && <section className="market-layout member-home-section" aria-label="Live market and signals">
+        <div className="market-chart-panel"><div className="panel-heading"><div><span className="eyebrow">{symbol} · M5</span><h2>Price action</h2></div><span className="readonly-tag">READ ONLY</span></div><div className="market-chart-wrap"><div className="market-chart" ref={chartNode} />{chartState && <div className="chart-overlay-state"><Activity size={18} /><span>{chartState}</span></div>}</div><div className="chart-note"><span>MT5 market feed <b>·</b> 5-minute candles</span><span>{updatedAt ? `Updated ${new Intl.DateTimeFormat('en-LK', { timeZone: 'Asia/Colombo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(updatedAt)} LK` : 'Awaiting feed'}</span></div></div>
         <aside className="signal-rail"><div className="panel-heading"><div><span className="eyebrow">ENGINE FEED</span><h2>Latest signals <b className="count-badge">{latestSignals.length}</b></h2></div><span className="feed-live"><i /> LIVE</span></div>
           {signalFeedError ? <div className="empty-feed" role="alert"><span className="empty-orbit"><CircleAlert size={18} /></span><strong>Signal feed unavailable</strong><span>{signalFeedError}</span></div> : latestSignals.length ? <div className="signal-cards">{latestSignals.map((signal) => <SignalCard key={`${signal.entry_time}-${signal.direction}`} signal={signal} />)}</div> : <div className="empty-feed"><span className="empty-orbit"><Activity size={18} /></span><strong>No confirmed signals</strong><span>New engine signals appear here when the admin relay is running.</span></div>}
         </aside>
-      </section>
-      <section className="manual-trades-panel">
-        <div className="section-heading"><div><span className="eyebrow">ADMIN-PUBLISHED</span><h2>Manual trades <b className="count-badge">{manualTrades.length}</b></h2></div><span className="manual-badge">MANUAL ONLY</span></div>
-        {manualTradeError
-          ? <div className="manual-trades-empty" role="alert">{manualTradeError}</div>
-          : manualTrades.length
-            ? <div className="manual-trade-cards">{manualTrades.map((trade) => <ManualTradeCard key={trade.id} trade={trade} />)}</div>
-            : <div className="manual-trades-empty">No manual trades published for {symbol}.</div>}
-      </section>
-      <section className="session-section"><div className="section-heading"><div><span className="eyebrow">LAST 30 DAYS · 1R TARGET</span><h2>Session win rates</h2></div><span className="section-caption">Backtest performance · not a forecast</span></div><div className="session-grid">{['Asian', 'London', 'New York', 'IB'].map((session) => <SessionCard key={session} session={session} item={sessions.find((result) => result.target_r === 1 && result.session === session)} />)}</div></section>
+      </section>}
+      {currentPage === 'analysis' && <section className="member-section analysis-section">
+        <div className="section-heading"><div><span className="eyebrow">SETUP BREAKDOWN</span><h2>Trade analysis</h2></div><span className="section-caption">Signal rules and recent session results</span></div>
+        {latestSignals[0] && <TradeAnalysis signal={latestSignals[0]} />}
+        <div className="manual-trades-panel">
+          <div className="section-heading"><div><span className="eyebrow">ADMIN-PUBLISHED</span><h2>Manual trades <b className="count-badge">{manualTrades.length}</b></h2></div><span className="manual-badge">MANUAL ONLY</span></div>
+          {manualTradeError
+            ? <div className="manual-trades-empty" role="alert">{manualTradeError}</div>
+            : manualTrades.length
+              ? <div className="manual-trade-cards">{manualTrades.map((trade) => <ManualTradeCard key={trade.id} trade={trade} />)}</div>
+              : <div className="manual-trades-empty">No manual trades published for {symbol}.</div>}
+        </div>
+        <div className="session-section"><div className="section-heading"><div><span className="eyebrow">LAST 30 DAYS · 1R TARGET</span><h2>Session performance</h2></div><span className="section-caption">Historical backtest · not a forecast</span></div><div className="session-grid">{['Asian', 'London', 'New York', 'IB'].map((session) => <SessionCard key={session} session={session} item={sessions.find((result) => result.target_r === 1 && result.session === session)} />)}</div></div>
+      </section>}
+      {currentPage === 'guide' && <section className="member-section guide-section">
+        <div className="section-heading"><div><span className="eyebrow">QUICK START</span><h2>How to read a signal</h2></div><span className="section-caption">A simple guide for the signal desk</span></div>
+        <div className="guide-grid">
+          <article className="info-card"><span className="info-emoji" aria-hidden="true">🧭</span><div><h3>Direction & setup</h3><p>BUY and SELL signals are generated from completed M5 candles after the strategy confirms its sweep and structure-break rules.</p></div></article>
+          <article className="info-card"><span className="info-emoji" aria-hidden="true">🎯</span><div><h3>Entry, stop & targets</h3><p>Review the entry, stop loss, and 1R/2R reference targets together. A stop level helps describe risk; it cannot guarantee an execution price.</p></div></article>
+          <article className="info-card"><span className="info-emoji" aria-hidden="true">🕰️</span><div><h3>Local market time</h3><p>Chart labels and signal times use Sri Lanka time (Asia/Colombo, UTC+05:30).</p></div></article>
+          <article className="info-card"><span className="info-emoji" aria-hidden="true">🛡️</span><div><h3>You stay in control</h3><p>The app shows read-only market information and does not place or manage MT5 orders. Check your own plan before acting.</p></div></article>
+        </div>
+      </section>}
+      {currentPage === 'plans' && <section className="member-section plans-section">
+        <div className="section-heading"><div><span className="eyebrow">MEMBER ACCESS</span><h2>Choose your plan</h2></div><span className="section-caption">Both plans include the same signal desk features</span></div>
+        <div className="plans-grid">
+          <article className="plan-card"><span className="plan-emoji" aria-hidden="true">🌱</span><span className="plan-duration">MONTHLY</span><h3>1 month</h3><p className="plan-price">$20 <small>/ month</small></p><ul><li>Live GOLD signals</li><li>M5 chart and trade levels</li><li>Session performance</li></ul></article>
+          <article className="plan-card featured"><span className="plan-emoji" aria-hidden="true">✨</span><span className="plan-duration">BEST VALUE</span><h3>3 months</h3><p className="plan-price">$55 <small>/ 3 months</small></p><ul><li>Live GOLD signals</li><li>M5 chart and trade levels</li><li>Session performance</li></ul></article>
+        </div>
+        <div className="payment-note"><span aria-hidden="true">💸</span><p><strong>Payment via Binance Pay</strong><br />For the official Binance Pay ID or QR code and payment confirmation, contact the administrator directly. Access is activated after payment is confirmed.</p></div>
+      </section>}
+      {currentPage === 'about' && <section className="member-section about-section">
+        <div className="section-heading"><div><span className="eyebrow">ABOUT NEXTGEN GOLD</span><h2>Built for clear market context</h2></div><span className="section-caption">Simple tools, human decisions</span></div>
+        <div className="about-grid">
+          <article className="about-card about-product"><span className="info-emoji" aria-hidden="true">📊</span><div><h3>The app</h3><p>NextGen Gold brings together MT5 market candles, rule-based GOLD signals, entry/stop/target levels, and historical session summaries in one member workspace.</p><p>It is a read-only research and information tool. It does not execute trades or promise results.</p></div></article>
+          <article className="about-card about-team"><span className="info-emoji" aria-hidden="true">👥</span><div><h3>Developer team</h3><p>The NextGen Gold development team builds and maintains the member experience, MT5 data connection, and signal dashboard. Strategy results are shown with risk context so members can make their own decisions.</p></div></article>
+        </div>
+      </section>}
+      {currentPage === 'settings' && <SettingsPage profile={profile} />}
       <div className="desk-disclaimer"><CircleAlert size={14} /><span>Signals are informational, not financial advice. NextGen Gold does not place or manage orders. Historical results do not guarantee future outcomes.</span></div>
     </main>
     <footer className="desk-footer"><span>NEXTGEN GOLD SIGNAL DESK</span><span>ASIA/COLOMBO <b>·</b> {profile.fullName}</span></footer>
+    {renderMobileNav()}
     {signalNotice && <div className={`signal-toast ${signalNotice.direction}`} role="status"><span className="signal-toast-icon"><Bell size={16} /></span><span><strong>New {signalNotice.direction.toUpperCase()} signal · {signalNotice.symbol ?? symbol}</strong><small>{signalNotice.setup ?? 'Sweep + BOS'} · Entry {signalNotice.entry.toFixed(2)}</small></span><button type="button" aria-label="Dismiss signal notification" onClick={() => setSignalNotice(null)}><X size={15} /></button></div>}
-    {profileOpen && <ProfileDialog profile={profile} onClose={() => setProfileOpen(false)} />}
   </div>
+}
+
+function TradeAnalysis({ signal }: { signal: Signal }) {
+  const risk = Math.abs(signal.entry - signal.stop)
+  const targetOne = signal.direction === 'buy' ? signal.entry + risk : signal.entry - risk
+  const targetTwo = signal.direction === 'buy' ? signal.entry + risk * 2 : signal.entry - risk * 2
+  return <article className={`trade-analysis-card ${signal.direction}`}>
+    <div className="trade-analysis-copy"><span className={`side-pill ${signal.direction}`}>{signal.direction.toUpperCase()} · {signal.symbol ?? 'GOLD'}</span><span className="analysis-session">{signal.session_name || 'Session not specified'}</span><h3>{signal.setup ?? 'M5 Sweep + BOS'}</h3><p>{signal.signal_strength ?? signal.key_source ?? 'Confirmed setup based on the configured strategy rules.'}</p></div>
+    <div className="trade-analysis-levels"><Level label="ENTRY" value={signal.entry} /><Level label="STOP LOSS" value={signal.stop} /><Level label="RISK DISTANCE" value={risk} /><Level label="TP 1 · 1R" value={targetOne} /><Level label="TP 2 · 2R" value={targetTwo} /></div>
+  </article>
 }
 
 function ManualTradeCard({ trade }: { trade: ManualTrade }) {
@@ -605,10 +713,10 @@ function Level({ label, value }: { label: string; value: number }) {
 function SessionCard({ session, item }: { session: string; item?: SessionSummary }) {
   const trades = item?.summary.trades ?? 0
   const winRate = trades ? Math.max(0, Math.min(100, item?.summary.win_rate ?? 0)) : 0
-  return <article className="session-card"><div className="session-card-top"><strong>{session}</strong><span>{trades} trades</span></div><div className="session-stat-row"><div className="win-donut" style={{ background: trades ? `conic-gradient(#10c9b0 ${winRate}%, #ff6678 0)` : 'conic-gradient(#263b58 100%, #263b58 0)' }}><div>{trades ? `${winRate.toFixed(0)}%` : '—'}</div></div><div className="session-counts"><span><i className="win-dot" />Wins <b>{item?.summary.wins ?? 0}</b></span><span><i className="loss-dot" />Losses <b>{item?.summary.losses ?? 0}</b></span></div></div><div className="session-card-foot"><span>WIN RATE</span><span>{trades ? `${winRate.toFixed(1)}%` : 'NO DATA'}</span></div></article>
+  return <article className="session-card"><div className="session-card-top"><strong>{session}</strong><span>{trades} trades</span></div><div className="session-stat-row"><div className="win-donut" style={{ background: trades ? `conic-gradient(#1F7D53 ${winRate}%, #c65e4b 0)` : 'conic-gradient(#dce4d8 100%, #dce4d8 0)' }}><div>{trades ? `${winRate.toFixed(0)}%` : '—'}</div></div><div className="session-counts"><span><i className="win-dot" />Wins <b>{item?.summary.wins ?? 0}</b></span><span><i className="loss-dot" />Losses <b>{item?.summary.losses ?? 0}</b></span></div></div><div className="session-card-foot"><span>WIN RATE</span><span>{trades ? `${winRate.toFixed(1)}%` : 'NO DATA'}</span></div></article>
 }
 
-function ProfileDialog({ profile, onClose }: { profile: UserProfile; onClose: () => void }) {
+function SettingsPage({ profile }: { profile: UserProfile }) {
   const { changePassword } = useAuth()
   const [currentPassword, setCurrentPassword] = useState('')
   const [password, setPassword] = useState('')
@@ -629,11 +737,11 @@ function ProfileDialog({ profile, onClose }: { profile: UserProfile; onClose: ()
       setBusy(false)
     }
   }
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title"><div className="modal-heading"><div><span className="eyebrow">ACCOUNT</span><h2 id="profile-title">Profile & security</h2></div><button className="icon-control" type="button" onClick={onClose} aria-label="Close"><X size={17} /></button></div><div className="profile-details"><span><small>FULL NAME</small><b>{profile.fullName}</b></span><span><small>EMAIL</small><b>{profile.email}</b></span><span><small>PHONE</small><b>{profile.phone}</b></span><span><small>NIC</small><b>{maskNic(profile.nic)}</b></span></div><form className="password-form" onSubmit={(event) => void submit(event)}><label htmlFor="current-password">Change password</label><div className="password-fields"><input id="current-password" type="password" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder="Current password" /><input aria-label="New password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="New password, at least 8 characters" /><button className="primary-button" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button></div>{message && <small className="password-message">{message}</small>}</form></section></div>
+  return <section className="member-section settings-page"><div className="settings-card"><div className="modal-heading"><div><span className="eyebrow">ACCOUNT</span><h2>Profile & security</h2></div></div><div className="profile-details"><span><small>FULL NAME</small><b>{profile.fullName}</b></span><span><small>EMAIL</small><b>{profile.email}</b></span><span><small>PHONE</small><b>{profile.phone}</b></span><span><small>NIC</small><b>{maskNic(profile.nic)}</b></span></div><form className="password-form" onSubmit={(event) => void submit(event)}><label htmlFor="current-password">Change password</label><div className="password-fields"><input id="current-password" type="password" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder="Current password" /><input aria-label="New password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="New password, at least 8 characters" /><button className="primary-button" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button></div>{message && <small className="password-message" role="status">{message}</small>}</form></div></section>
 }
 
 function Brand() {
-  return <a className="brand" href={appPath()} aria-label="NextGen Gold"><img className="brand-logo" src={appPath('nextgen-gold-logo.png')} alt="" /><span className="brand-name">NextGen Gold</span></a>
+  return <a className="brand" href={appPath()} aria-label="NextGen"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span></a>
 }
 
 function maskNic(nic: string) {

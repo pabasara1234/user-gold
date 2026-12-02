@@ -12,6 +12,7 @@ import sys
 from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import firebase_admin
 from firebase_admin import auth as firebase_auth
@@ -36,8 +37,7 @@ except ImportError:
 
 MT5_PATH = os.getenv("MT5_PATH", r"C:\Program Files\MetaTrader 5\terminal64.exe")
 MT5_SYMBOL_ALIASES = {"GOLD": "GOLD#"}
-MT5_SERVER_UTC_OFFSET_HOURS = float(os.getenv("MT5_SERVER_UTC_OFFSET_HOURS", "2"))
-MT5_SERVER_UTC_OFFSET_SECONDS = round(MT5_SERVER_UTC_OFFSET_HOURS * 3600)
+MT5_SERVER_TIMEZONE = ZoneInfo(os.getenv("MT5_SERVER_TIMEZONE", "Europe/Athens"))
 MAX_HISTORY_CHUNK_SECONDS = 30 * 24 * 60 * 60
 MARKET_RETENTION_SECONDS = 7 * 24 * 60 * 60
 MAX_PUBLISHED_SIGNALS = 3
@@ -219,10 +219,24 @@ def aggregate_mt5_rates(rates, minutes: int) -> list[dict]:
     return aggregate_rates(normalize_mt5_rates(rates), minutes)
 
 
+def mt5_server_timestamp_to_utc(timestamp: int) -> int:
+    server_wall_time = dt.datetime.fromtimestamp(
+        int(timestamp), dt.timezone.utc
+    ).replace(tzinfo=None)
+    return int(server_wall_time.replace(tzinfo=MT5_SERVER_TIMEZONE).timestamp())
+
+
+def utc_timestamp_to_mt5_datetime(timestamp: int) -> dt.datetime:
+    server_wall_time = dt.datetime.fromtimestamp(
+        timestamp, dt.timezone.utc
+    ).astimezone(MT5_SERVER_TIMEZONE).replace(tzinfo=dt.timezone.utc)
+    return server_wall_time
+
+
 def normalize_mt5_rates(rates) -> list[dict]:
     return [
         {
-            "time": int(rate["time"]) - MT5_SERVER_UTC_OFFSET_SECONDS,
+            "time": mt5_server_timestamp_to_utc(int(rate["time"])),
             "open": float(rate["open"]),
             "high": float(rate["high"]),
             "low": float(rate["low"]),
@@ -266,6 +280,21 @@ def retain_latest_signals(
     ]
     valid.sort(key=lambda item: int(item[1]["entry_time"]))
     return dict(valid[-limit:])
+
+
+def missing_signal_candle_times(stored_signals: dict, candles, end: int) -> list[int]:
+    candle_times = [
+        int(candle["time"])
+        for candle in candles
+        if isinstance(candle, dict)
+        and isinstance(candle.get("time"), (int, float))
+        and not isinstance(candle.get("time"), bool)
+    ]
+    return [
+        int(signal["entry_time"])
+        for signal in retain_latest_signals(stored_signals, end=end).values()
+        if not any(abs(candle_time - int(signal["entry_time"])) <= 5 * 60 for candle_time in candle_times)
+    ]
 
 
 def _approved_notification_users(signal_app: object) -> dict[str, dict]:
@@ -613,6 +642,8 @@ def fetch_bars(symbol: str, timeframe: str, start: int, end: int) -> list[dict]:
         raise HTTPException(status_code=422, detail="Unsupported timeframe")
     if start >= end:
         raise HTTPException(status_code=422, detail="Start time must be before end time")
+    if timeframe in {"1h", "4h"}:
+        return fetch_native_bars(symbol, timeframe, start, end)
 
     symbol = ensure_connection(symbol)
     rates = []
@@ -622,8 +653,8 @@ def fetch_bars(symbol: str, timeframe: str, start: int, end: int) -> list[dict]:
         chunk_rates = mt5.copy_rates_range(
             symbol,
             mt5.TIMEFRAME_M1,
-            dt.datetime.fromtimestamp(chunk_start, dt.timezone.utc),
-            dt.datetime.fromtimestamp(chunk_end - 1, dt.timezone.utc),
+            utc_timestamp_to_mt5_datetime(chunk_start),
+            utc_timestamp_to_mt5_datetime(chunk_end - 1),
         )
         if chunk_rates is None:
             raise HTTPException(
@@ -650,8 +681,8 @@ def fetch_native_bars(symbol: str, timeframe: str, start: int, end: int) -> list
     rates = mt5.copy_rates_range(
         symbol,
         mt5_timeframes[timeframe],
-        dt.datetime.fromtimestamp(start, dt.timezone.utc),
-        dt.datetime.fromtimestamp(end, dt.timezone.utc),
+        utc_timestamp_to_mt5_datetime(start),
+        utc_timestamp_to_mt5_datetime(end),
     )
     if rates is None:
         raise HTTPException(status_code=502, detail=f"MT5 {timeframe} history request failed: {mt5.last_error()}")
@@ -686,6 +717,22 @@ def latest(symbol: str = "GOLD", timeframe: str = "5m") -> dict:
     if timeframe not in TIMEFRAMES:
         raise HTTPException(status_code=422, detail="Unsupported timeframe")
     mt5_symbol = ensure_connection(symbol)
+    native_timeframes = {"1h": mt5.TIMEFRAME_H1, "4h": mt5.TIMEFRAME_H4}
+    if timeframe in native_timeframes:
+        rates = mt5.copy_rates_from_pos(
+            mt5_symbol, native_timeframes[timeframe], 0, 3
+        )
+        if rates is None:
+            raise HTTPException(
+                status_code=502,
+                detail=f"MT5 latest {timeframe} history request failed: {mt5.last_error()}",
+            )
+        return {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "bars": normalize_mt5_rates(rates),
+        }
+
     rates = mt5.copy_rates_from_pos(mt5_symbol, mt5.TIMEFRAME_M1, 0, TIMEFRAMES[timeframe] * 2 + 2)
     if rates is None:
         raise HTTPException(status_code=502, detail=f"MT5 latest history request failed: {mt5.last_error()}")
@@ -986,6 +1033,14 @@ def publish_market_data(
                 detail=f"MT5 latest chart request failed: {mt5.last_error()}",
             )
         bars = aggregate_mt5_rates(rates, TIMEFRAMES["5m"])
+        stored_signals = firebase_db.reference(f"signals/{symbol_key}", app=signal_app).get() or {}
+        missing_signal_times = missing_signal_candle_times(stored_signals, candles.values(), end)
+        if missing_signal_times:
+            backfill_start = max(cutoff, min(missing_signal_times) - 5 * 60)
+            backfill_bars = fetch_bars(symbol, "5m", backfill_start, end)
+            bars_by_time = {int(bar["time"]): bar for bar in backfill_bars}
+            bars_by_time.update({int(bar["time"]): bar for bar in bars})
+            bars = list(bars_by_time.values())
     else:
         bars = fetch_bars(symbol, "5m", cutoff, end)
     if not bars:

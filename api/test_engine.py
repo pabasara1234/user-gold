@@ -2,6 +2,7 @@ import unittest
 import datetime as dt
 from unittest.mock import patch
 
+import main
 from engine import (
     _active_sessions,
     _confluent_h4_h1_levels,
@@ -22,10 +23,15 @@ from engine import (
 from main import (
     MARKET_RETENTION_SECONDS,
     MAX_PUBLISHED_SIGNALS,
-    MT5_SERVER_UTC_OFFSET_SECONDS,
+    MT5_SERVER_TIMEZONE,
+    fetch_bars,
+    fetch_native_bars,
+    latest,
+    missing_signal_candle_times,
     normalize_mt5_rates,
     retain_latest_signals,
     retain_recent_market_candles,
+    utc_timestamp_to_mt5_datetime,
 )
 
 
@@ -46,21 +52,84 @@ class AggregateRatesTests(unittest.TestCase):
 
 
 class Mt5RateNormalizationTests(unittest.TestCase):
-    def test_converts_broker_time_to_utc(self):
-        timestamp = int(dt.datetime(2026, 11, 10, 13, 15, tzinfo=dt.timezone.utc).timestamp())
-        rates = [{
-            "time": timestamp,
-            "open": 10,
-            "high": 12,
-            "low": 9,
-            "close": 11,
-            "tick_volume": 4,
-        }]
+    def test_converts_broker_time_to_utc_across_daylight_saving(self):
+        for expected in (
+            dt.datetime(2026, 1, 10, 13, 15, tzinfo=dt.timezone.utc),
+            dt.datetime(2026, 7, 10, 13, 15, tzinfo=dt.timezone.utc),
+        ):
+            broker_wall_time = expected.astimezone(MT5_SERVER_TIMEZONE).replace(
+                tzinfo=dt.timezone.utc
+            )
+            rate = {
+                "time": int(broker_wall_time.timestamp()),
+                "open": 10,
+                "high": 12,
+                "low": 9,
+                "close": 11,
+                "tick_volume": 4,
+            }
+
+            self.assertEqual(
+                normalize_mt5_rates([rate])[0]["time"],
+                int(expected.timestamp()),
+            )
+
+    def test_history_query_uses_broker_local_wall_time(self):
+        start = int(dt.datetime(2026, 11, 10, 13, 0, tzinfo=dt.timezone.utc).timestamp())
+        end = start + 3600
+
+        with patch("main.ensure_connection", return_value="GOLD#"), patch(
+            "main.mt5.copy_rates_range", return_value=[]
+        ) as copy_rates_range:
+            fetch_bars("GOLD", "5m", start, end)
 
         self.assertEqual(
-            normalize_mt5_rates(rates)[0]["time"],
-            timestamp - MT5_SERVER_UTC_OFFSET_SECONDS,
+            copy_rates_range.call_args.args[2:],
+            (
+                utc_timestamp_to_mt5_datetime(start),
+                utc_timestamp_to_mt5_datetime(end - 1),
+            ),
         )
+
+    def test_native_history_query_uses_broker_local_wall_time(self):
+        start = int(dt.datetime(2026, 11, 10, 13, 0, tzinfo=dt.timezone.utc).timestamp())
+        end = start + 3600
+
+        with patch("main.ensure_connection", return_value="GOLD#"), patch(
+            "main.mt5.copy_rates_range", return_value=[]
+        ) as copy_rates_range:
+            fetch_native_bars("GOLD", "1h", start, end)
+
+        self.assertEqual(
+            copy_rates_range.call_args.args[2:],
+            (
+                utc_timestamp_to_mt5_datetime(start),
+                utc_timestamp_to_mt5_datetime(end),
+            ),
+        )
+
+    def test_chart_history_uses_native_higher_timeframe_bars(self):
+        start = int(dt.datetime(2026, 11, 10, 13, 0, tzinfo=dt.timezone.utc).timestamp())
+        end = start + 4 * 60 * 60
+        expected = [{"time": start, "open": 10}]
+
+        with patch("main.fetch_native_bars", return_value=expected) as fetch_native:
+            bars = fetch_bars("GOLD", "4h", start, end)
+
+        self.assertIs(bars, expected)
+        fetch_native.assert_called_once_with("GOLD", "4h", start, end)
+
+    def test_latest_higher_timeframe_uses_native_mt5_rates(self):
+        rates = [{"time": 1, "open": 10, "high": 12, "low": 9, "close": 11, "tick_volume": 4}]
+
+        with patch("main.ensure_connection", return_value="GOLD#"), patch(
+            "main.mt5.copy_rates_from_pos", return_value=rates
+        ) as copy_rates:
+            result = latest("GOLD", "4h")
+
+        self.assertEqual(copy_rates.call_args.args[1], main.mt5.TIMEFRAME_H4)
+        self.assertEqual(copy_rates.call_args.args[3], 3)
+        self.assertEqual(result["bars"], normalize_mt5_rates(rates))
 
     def test_market_and_signal_retention_limits(self):
         self.assertEqual(MARKET_RETENTION_SECONDS, 7 * 24 * 60 * 60)
@@ -92,6 +161,15 @@ class Mt5RateNormalizationTests(unittest.TestCase):
             list(retain_latest_signals(stored, end=5)),
             ["3_buy", "4_buy", "5_buy"],
         )
+
+    def test_missing_signal_candles_are_identified_for_chart_backfill(self):
+        signals = {
+            "1000_buy": {"entry_time": 1000},
+            "2000_sell": {"entry_time": 2000},
+        }
+        candles = [{"time": 1000}, {"time": 1600}]
+
+        self.assertEqual(missing_signal_candle_times(signals, candles, end=2000), [2000])
 
 
 class SessionStrengthTests(unittest.TestCase):

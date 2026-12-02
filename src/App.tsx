@@ -9,6 +9,7 @@ import {
   type ISeriesApi,
   type SeriesMarker,
   type Time,
+  TickMarkType,
   type UTCTimestamp,
 } from 'lightweight-charts'
 import {
@@ -210,6 +211,7 @@ type ToolkitDragGesture = { pointerId: number; startX: number; startY: number; o
 const timeframes: Timeframe[] = ['1m', '5m', '15m', '30m', '1h', '4h', '7h']
 const emaPeriods: EmaPeriod[] = [8, 13, 20, 50, 100, 200]
 const LANKA_TIME_ZONE = 'Asia/Colombo'
+const DEFAULT_VISIBLE_BAR_COUNT = 120
 const signalHistoryStorageKey = 'myview.signal-history.v3'
 const drawingColors: Record<Exclude<DrawingTool, null>, string> = {
   horizontal: '#23755f',
@@ -305,6 +307,34 @@ function formatLankaDate(timestamp: number) {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date(timestamp * 1000))
+}
+
+function formatLankaTick(time: Time, tickMarkType: TickMarkType) {
+  const date = timeToDate(time)
+  if (tickMarkType === TickMarkType.Year) {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: LANKA_TIME_ZONE, year: 'numeric' }).format(date)
+  }
+  if (tickMarkType === TickMarkType.Month) {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: LANKA_TIME_ZONE, month: 'short' }).format(date)
+  }
+  if (tickMarkType === TickMarkType.DayOfMonth) {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: LANKA_TIME_ZONE, day: '2-digit', month: 'short' }).format(date)
+  }
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: LANKA_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(tickMarkType === TickMarkType.TimeWithSeconds ? { second: '2-digit' } : {}),
+    hourCycle: 'h23',
+  }).format(date)
+}
+
+function fitRecentBars(chart: ReturnType<typeof createChart>, barCount: number) {
+  if (!barCount) return
+  chart.timeScale().setVisibleLogicalRange({
+    from: Math.max(0, barCount - DEFAULT_VISIBLE_BAR_COUNT),
+    to: barCount + 8,
+  })
 }
 
 function pointToSegmentDistance(px: number, py: number, x1: number, y1: number, x2: number, y2: number) {
@@ -825,7 +855,7 @@ function AuxiliaryChart({
       grid: { vertLines: { color: '#17243a' }, horzLines: { color: '#17243a' } },
       crosshair: { vertLine: { color: '#5283be', labelBackgroundColor: '#176ed1' }, horzLine: { color: '#5283be', labelBackgroundColor: '#176ed1' } },
       rightPriceScale: { borderColor: '#1e2d44' },
-      timeScale: { borderColor: '#1e2d44', timeVisible: true, secondsVisible: false },
+      timeScale: { borderColor: '#1e2d44', timeVisible: true, secondsVisible: false, tickMarkFormatter: formatLankaTick },
       handleScroll: { mouseWheel: true, pressedMouseMove: true },
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { price: true, time: true } },
     })
@@ -921,7 +951,7 @@ function AuxiliaryChart({
         low: bar.low,
         close: bar.close,
       })))
-      if (bars.length) entry.chart.timeScale().fitContent()
+      fitRecentBars(entry.chart, bars.length)
     }
     appliedBarsRef.current = bars
   }, [bars, id, linkedChartsRef])
@@ -1476,7 +1506,7 @@ function App() {
       grid: { vertLines: { color: '#17243a' }, horzLines: { color: '#17243a' } },
       crosshair: { vertLine: { color: '#5283be', labelBackgroundColor: '#176ed1' }, horzLine: { color: '#5283be', labelBackgroundColor: '#176ed1' } },
       rightPriceScale: { borderColor: '#1e2d44' },
-      timeScale: { borderColor: '#1e2d44', timeVisible: true, secondsVisible: false },
+      timeScale: { borderColor: '#1e2d44', timeVisible: true, secondsVisible: false, tickMarkFormatter: formatLankaTick },
       handleScroll: { mouseWheel: true, pressedMouseMove: true },
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { price: true, time: true } },
     })
@@ -1823,7 +1853,7 @@ function App() {
       emaSeriesRef.current[period]?.setData(data)
     })
     if (replayIndex === null) {
-      if (!incremental) chartRef.current.timeScale().fitContent()
+      if (!incremental) fitRecentBars(chartRef.current, visibleBars.length)
     } else if (replayRangesPendingRef.current) {
       const priceScale = candleSeriesRef.current.priceScale()
       priceScale.setAutoScale(false)
@@ -3430,7 +3460,7 @@ function App() {
               />
             ))}
           </div>
-          <div className="chart-footer"><span><i className="dot-live" /> {timeframe.toUpperCase()} <b>·</b> {bars.length ? `${formatLankaDate(bars[0].time)} — ${formatLankaDate(bars[bars.length - 1].time)}` : 'HISTORY WINDOW'}</span><span>UTC+05:30 · MT5 TICK VOLUME</span></div>
+          <div className="chart-footer"><span><i className="dot-live" /> {timeframe.toUpperCase()} <b>·</b> {bars.length ? `${formatLankaDate(bars[0].time)} — ${formatLankaDate(bars[bars.length - 1].time)}` : 'HISTORY WINDOW'}</span><span>LANKA TIME · UTC+05:30 · MT5 TICK VOLUME</span></div>
           </section>
 
           <section className="live-signals-section" aria-live="polite">

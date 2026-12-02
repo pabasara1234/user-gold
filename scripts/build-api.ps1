@@ -33,6 +33,7 @@ if (-not (Test-Path (Join-Path $frontend 'index.html'))) {
     --collect-all pydantic `
     --collect-all pywebpush `
     --collect-all py_vapid `
+    --collect-all tzdata `
     --hidden-import uvicorn.logging `
     --hidden-import uvicorn.loops.auto `
     --hidden-import uvicorn.protocols.http.auto `
