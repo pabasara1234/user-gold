@@ -627,17 +627,11 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
           {signalFeedError ? <div className="empty-feed" role="alert"><span className="empty-orbit"><CircleAlert size={18} /></span><strong>Signal feed unavailable</strong><span>{signalFeedError}</span></div> : latestSignals.length ? <div className="signal-cards">{latestSignals.map((signal) => <SignalCard key={`${signal.entry_time}-${signal.direction}`} signal={signal} />)}</div> : <div className="empty-feed"><span className="empty-orbit"><Activity size={18} /></span><strong>No confirmed signals</strong><span>New engine signals appear here when the admin relay is running.</span></div>}
         </aside>
       </section>}
+      {currentPage === 'home' && <ManualTradesPanel trades={manualTrades} error={manualTradeError} symbol={symbol} latestOnly />}
       {currentPage === 'analysis' && <section className="member-section analysis-section">
         <div className="section-heading"><div><span className="eyebrow">SETUP BREAKDOWN</span><h2>Trade analysis</h2></div><span className="section-caption">Signal rules and recent session results</span></div>
         {latestSignals[0] && <TradeAnalysis signal={latestSignals[0]} />}
-        <div className="manual-trades-panel">
-          <div className="section-heading"><div><span className="eyebrow">ADMIN-PUBLISHED</span><h2>Manual trades <b className="count-badge">{manualTrades.length}</b></h2></div><span className="manual-badge">MANUAL ONLY</span></div>
-          {manualTradeError
-            ? <div className="manual-trades-empty" role="alert">{manualTradeError}</div>
-            : manualTrades.length
-              ? <div className="manual-trade-cards">{manualTrades.map((trade) => <ManualTradeCard key={trade.id} trade={trade} />)}</div>
-              : <div className="manual-trades-empty">No manual trades published for {symbol}.</div>}
-        </div>
+        <ManualTradesPanel trades={manualTrades} error={manualTradeError} symbol={symbol} />
         <div className="session-section"><div className="section-heading"><div><span className="eyebrow">LAST 30 DAYS · 1R TARGET</span><h2>Session performance</h2></div><span className="section-caption">Historical backtest · not a forecast</span></div><div className="session-grid">{['Asian', 'London', 'New York', 'IB'].map((session) => <SessionCard key={session} session={session} item={sessions.find((result) => result.target_r === 1 && result.session === session)} />)}</div></div>
       </section>}
       {currentPage === 'guide' && <section className="member-section guide-section">
@@ -681,6 +675,29 @@ function TradeAnalysis({ signal }: { signal: Signal }) {
     <div className="trade-analysis-copy"><span className={`side-pill ${signal.direction}`}>{signal.direction.toUpperCase()} · {signal.symbol ?? 'GOLD'}</span><span className="analysis-session">{signal.session_name || 'Session not specified'}</span><h3>{signal.setup ?? 'M5 Sweep + BOS'}</h3><p>{signal.signal_strength ?? signal.key_source ?? 'Confirmed setup based on the configured strategy rules.'}</p></div>
     <div className="trade-analysis-levels"><Level label="ENTRY" value={signal.entry} /><Level label="STOP LOSS" value={signal.stop} /><Level label="RISK DISTANCE" value={risk} /><Level label="TP 1 · 1R" value={targetOne} /><Level label="TP 2 · 2R" value={targetTwo} /></div>
   </article>
+}
+
+function ManualTradesPanel({ trades, error, symbol, latestOnly = false }: {
+  trades: ManualTrade[]
+  error: string
+  symbol: string
+  latestOnly?: boolean
+}) {
+  const visibleTrades = latestOnly ? trades.slice(0, 3) : trades
+  return <div className={`manual-trades-panel${latestOnly ? ' home-manual-trades-panel' : ''}`}>
+    <div className="section-heading">
+      <div><span className="eyebrow">ADMIN-PUBLISHED</span><h2>Manual trades <b className="count-badge">{trades.length}</b></h2></div>
+      <div className="manual-trades-header-actions">
+        {latestOnly && <a className="manual-trades-view-all" href={memberPageHref('analysis')}>View all</a>}
+        <span className="manual-badge">MANUAL ONLY</span>
+      </div>
+    </div>
+    {error
+      ? <div className="manual-trades-empty" role="alert">{error}</div>
+      : visibleTrades.length
+        ? <div className="manual-trade-cards">{visibleTrades.map((trade) => <ManualTradeCard key={trade.id} trade={trade} />)}</div>
+        : <div className="manual-trades-empty">No manual trades published for {symbol}.</div>}
+  </div>
 }
 
 function ManualTradeCard({ trade }: { trade: ManualTrade }) {

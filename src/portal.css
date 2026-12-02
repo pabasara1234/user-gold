@@ -167,8 +167,10 @@ button { cursor: pointer; }
 .manual-trades-panel { margin-top: 13px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); }
 .manual-trades-panel .section-heading { min-height: 53px; margin: 0; padding: 9px 13px; border-bottom: 1px solid var(--line-soft); }
 .manual-trades-panel .section-heading h2 { display: flex; align-items: center; gap: 8px; margin: 3px 0 0; font: 700 13px var(--display); }
+.manual-trades-header-actions { margin-left: auto; display: flex; align-items: center; gap: 9px; }
+.manual-trades-view-all { color: var(--green); font-size: 9px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.manual-trades-view-all:hover { color: var(--green-dark); text-decoration: underline; }
 .manual-badge { width: max-content; padding: 4px 6px; border: 1px solid #554675; border-radius: 3px; background: #281e43; color: #c3a6ff; font: 8px var(--mono); letter-spacing: .04em; }
-.manual-trades-panel .section-heading > .manual-badge { margin-left: auto; }
 .manual-trade-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px; }
 .manual-trade-card { min-width: 0; padding: 10px; border: 1px solid var(--line); border-left: 2px solid #a477ff; border-radius: 4px; background: #101d32; }
 .manual-trade-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
