@@ -555,6 +555,14 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
     setPushBusy(true)
     setPushMessage('')
     try {
+      if (!pushEnabled && Notification.permission !== 'granted') {
+        const permission = await Notification.requestPermission()
+        if (permission !== 'granted') {
+          setPushMessage(permission === 'denied' ? 'Allow notifications in your browser settings to enable alerts.' : 'Notification permission was not granted.')
+          return
+        }
+      }
+
       const registration = await navigator.serviceWorker.ready
       let subscription = await registration.pushManager.getSubscription()
       if (subscription && pushEnabled) {
@@ -565,14 +573,6 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
         await subscription.unsubscribe()
         setPushEnabled(false)
         setPushMessage('Browser notifications are off.')
-        return
-      }
-
-      const permission = Notification.permission === 'granted'
-        ? 'granted'
-        : await Notification.requestPermission()
-      if (permission !== 'granted') {
-        setPushMessage(permission === 'denied' ? 'Allow notifications in your browser settings to enable alerts.' : 'Notification permission was not granted.')
         return
       }
 
