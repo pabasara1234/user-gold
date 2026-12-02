@@ -10,8 +10,14 @@
   "theme_color": "#080f1e",
   "icons": [
     {
-      "src": "./nextgen-gold-app.png",
-      "sizes": "512x512",
+      "src": "./nextgen-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./nextgen-mark.png",
+      "sizes": "106x106",
       "type": "image/png",
       "purpose": "any"
     }

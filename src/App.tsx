@@ -41,6 +41,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react'
+import { appPath } from './deployment'
 import './App.css'
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number }
@@ -3168,7 +3169,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <a className="brand" href="#top" aria-label="MyView workspace">
-          <span className="brand-mark"><Activity size={17} strokeWidth={2.4} /></span>
+          <img className="brand-mark" src={appPath('nextgen-mark.svg')} alt="" />
           <span>myview<span className="brand-period">.</span></span><span className="brand-divider" />
           <span className="brand-caption">MARKET LAB</span>
         </a>

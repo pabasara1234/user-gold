@@ -201,6 +201,7 @@ button { cursor: pointer; }
 .admin-shell { min-height: 100vh; background: #f2f4f1; }
 .admin-topbar { min-height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 max(22px, calc((100vw - 1320px) / 2)); border-bottom: 1px solid #29362f; background: #18231f; color: white; }
 .admin-topbar .brand { color: white; }
+.admin-topbar .brand-logo { padding: 3px; border-radius: 7px; background: #fff; }
 .admin-topbar .brand > i { background: #526159; }
 .admin-topbar .brand small { color: #a4b0a8; }
 .admin-user { display: flex; align-items: center; gap: 10px; color: #bdc9c1; font-size: 10px; }

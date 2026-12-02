@@ -15,7 +15,7 @@
 }
 
 .brand { display: inline-flex; align-items: center; gap: 9px; color: #202824; text-decoration: none; font-size: 18px; font-weight: 700; }
-.brand-mark { width: 27px; height: 27px; display: grid; place-items: center; color: #fff; background: #21765f; border-radius: 6px; }
+.brand-mark { width: 27px; height: 27px; flex: none; object-fit: contain; padding: 2px; border-radius: 6px; background: #fff; }
 .brand-period { color: #c18c2e; }
 .brand-divider { width: 1px; height: 19px; margin: 0 4px; background: #e2e6e3; }
 .brand-caption, .eyebrow, .pine-tag, .connection-pill, .section-index, .metric > span, .trades-heading, .legend-volume, .chart-footer, .button-shortcut { font-family: 'IBM Plex Mono', monospace; letter-spacing: 0; }
@@ -450,7 +450,7 @@ td { height: 35px; color: #4d5852; }
 }
 
 .brand { color: var(--text-primary); gap: 11px; }
-.brand-mark { width: 32px; height: 32px; border-radius: 10px; background: linear-gradient(145deg, #39a5ff, #1264d8); box-shadow: 0 0 24px rgba(37, 140, 255, .26); }
+.brand-mark { width: 32px; height: 32px; padding: 3px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; background: #fff; box-shadow: none; }
 .brand-period { color: #48aaff; }
 .brand-divider { background: var(--line-strong); }
 .brand-caption { color: var(--text-muted); letter-spacing: .12em; }
