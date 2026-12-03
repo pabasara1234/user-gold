@@ -21,6 +21,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
 
 from engine import (
@@ -446,11 +447,17 @@ def _validate_push_endpoint(endpoint: str) -> None:
 def _send_web_push(subscription: dict, symbol: str, signal: dict) -> None:
     private_key_file = os.getenv("WEB_PUSH_VAPID_PRIVATE_KEY_FILE", "").strip()
     subject = os.getenv("WEB_PUSH_VAPID_SUBJECT", "").strip()
-    if not private_key_file or not subject:
+    if not private_key_file or not _is_valid_vapid_subject(subject):
         raise RuntimeError("Web Push VAPID settings are incomplete")
     _validate_push_endpoint(str(subscription["endpoint"]))
     if not Path(private_key_file).is_file():
         raise RuntimeError("Web Push VAPID private key file is unavailable")
+
+    vapid_private_key = private_key_file
+    if urlsplit(subject).scheme.lower() == "https":
+        vapid_private_key = Vapid.from_file(private_key_file)
+        # py-vapid rejects HTTPS contact URLs with paths despite allowing HTTPS subjects.
+        vapid_private_key.conf["no-strict"] = True
 
     is_manual_trade = signal.get("source") == "manual"
     body = [
@@ -472,16 +479,31 @@ def _send_web_push(subscription: dict, symbol: str, signal: dict) -> None:
     webpush(
         subscription_info=subscription,
         data=json.dumps(payload),
-        vapid_private_key=private_key_file,
+        vapid_private_key=vapid_private_key,
         vapid_claims={"sub": subject},
         ttl=300,
     )
 
 
+def _is_valid_vapid_subject(subject: str) -> bool:
+    try:
+        parsed = urlsplit(subject)
+        if parsed.scheme.lower() == "mailto":
+            return not parsed.netloc and bool(re.fullmatch(r"[^@\s]+@[^@\s]+", parsed.path))
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            return False
+        if parsed.username is not None or parsed.password is not None:
+            return False
+        _ = parsed.port
+        return True
+    except ValueError:
+        return False
+
+
 def _web_push_configuration_available() -> bool:
     key_file = os.getenv("WEB_PUSH_VAPID_PRIVATE_KEY_FILE", "").strip()
     subject = os.getenv("WEB_PUSH_VAPID_SUBJECT", "").strip()
-    return bool(key_file and subject and Path(key_file).is_file())
+    return bool(key_file and _is_valid_vapid_subject(subject) and Path(key_file).is_file())
 
 
 def _dispatch_signal_notifications(

@@ -224,6 +224,40 @@ class SignalNotificationDeliveryTests(unittest.TestCase):
         self.assertIn("TP 2010.00", payload["body"])
         self.assertTrue(payload["tag"].startswith("manual-"))
 
+    def test_https_vapid_contact_urls_with_paths_sign_and_send(self):
+        subject = "https://signals.example.com/contact"
+        vapid_key = main.Vapid()
+        vapid_key.generate_keys()
+        environment = {
+            "WEB_PUSH_VAPID_PRIVATE_KEY_FILE": "C:\\keys\\vapid.pem",
+            "WEB_PUSH_VAPID_SUBJECT": subject,
+        }
+        with patch.dict(os.environ, environment, clear=True), patch(
+            "main.Path.is_file", return_value=True
+        ), patch("main._validate_push_endpoint"), patch(
+            "main.Vapid.from_file", return_value=vapid_key
+        ), patch("main.webpush") as send_push:
+            main._send_web_push(
+                {"endpoint": "https://push.example.com/"}, "GOLD", self.signal
+            )
+
+        self.assertIs(send_push.call_args.kwargs["vapid_private_key"], vapid_key)
+        self.assertTrue(vapid_key.conf["no-strict"])
+        self.assertEqual(send_push.call_args.kwargs["vapid_claims"], {"sub": subject})
+        headers = vapid_key.sign({
+            "sub": subject,
+            "aud": "https://push.example.com",
+            "exp": int(main.dt.datetime.now(main.dt.timezone.utc).timestamp()) + 3600,
+        })
+        self.assertIn("Authorization", headers)
+
+    def test_vapid_subject_requires_mailto_email_or_https_url_without_credentials(self):
+        self.assertTrue(main._is_valid_vapid_subject("mailto:signals@example.com"))
+        self.assertTrue(main._is_valid_vapid_subject("https://signals.example.com/contact"))
+        self.assertFalse(main._is_valid_vapid_subject("http://signals.example.com"))
+        self.assertFalse(main._is_valid_vapid_subject("https://user@signals.example.com"))
+        self.assertFalse(main._is_valid_vapid_subject("mailto:not-an-email"))
+
 
 class PushSubscriptionEndpointTests(unittest.TestCase):
     payload = main.PushSubscriptionRequest(
