@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { onValue, push, ref, remove, set, update, serverTimestamp } from 'firebase/database'
+import { get, onValue, push, ref, remove, set, update, serverTimestamp } from 'firebase/database'
 import { CircleAlert, LogOut, Radio, RefreshCw, ShieldCheck, UserCheck, UserX } from 'lucide-react'
 import { AuthProvider } from './auth'
 import { useAuth, type UserProfile } from './auth-context'
@@ -11,6 +11,35 @@ type ManagedUser = UserProfile & { reviewedAt?: number }
 type EngineSignal = { direction: 'buy' | 'sell'; entry_time: number; entry: number; stop: number; [key: string]: unknown }
 type RelayStatus = { running: boolean; updatedAt: number; signalCount: number; lastError?: string }
 type ManualTrade = { id: string; direction: 'buy' | 'sell'; entry_time: number; entry: number; stop: number; target: number; symbol: string; source: 'manual'; setup?: string; outcome?: string; created_by?: string }
+type ManualNotificationRequest = { symbol: string; trade_id: string; requestedAt: number }
+type ManualNotificationResult = {
+  notifications: { email_failed: number; push_failed: number; push_sent: number }
+  push_recipients: number
+  push_pending: boolean
+}
+
+function isManualNotificationRequest(id: string, value: unknown): value is ManualNotificationRequest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const request = value as Record<string, unknown>
+  return request.trade_id === id
+    && typeof request.symbol === 'string'
+    && SYMBOL_PATTERN.test(request.symbol)
+    && typeof request.requestedAt === 'number'
+    && Number.isFinite(request.requestedAt)
+}
+
+function isManualNotificationResult(value: unknown): value is ManualNotificationResult {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const result = value as Record<string, unknown>
+  const notifications = result.notifications
+  if (!notifications || typeof notifications !== 'object' || Array.isArray(notifications)) return false
+  const counts = notifications as Record<string, unknown>
+  return typeof counts.email_failed === 'number'
+    && typeof counts.push_failed === 'number'
+    && typeof counts.push_sent === 'number'
+    && typeof result.push_recipients === 'number'
+    && typeof result.push_pending === 'boolean'
+}
 
 function AdminRoot() {
   const { user, loading, isAdmin, login, logout } = useAuth()
@@ -65,6 +94,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   const [manualBusy, setManualBusy] = useState(false)
   const [manualError, setManualError] = useState('')
   const [manualNotice, setManualNotice] = useState('')
+  const [manualQueueNotice, setManualQueueNotice] = useState('')
   const [removingTradeId, setRemovingTradeId] = useState('')
   const [now, setNow] = useState(0)
   const relaySignalCount = useRef(0)
@@ -223,52 +253,16 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     setManualSymbol(symbol)
     form.reset()
     setManualDirection('buy')
-    setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published to the user site.`)
     try {
-      const token = await user.getIdToken()
-      const response = await fetch(apiUrl('/api/notifications/manual-trade'), {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ symbol, trade_id: tradeId }),
+      await set(ref(adminProfilesDb, `manualNotificationQueue/${tradeId}`), {
+        symbol,
+        trade_id: tradeId,
+        requestedAt: Date.now(),
       })
-      if (!response.ok) throw new Error(`Notification API returned ${response.status}.`)
-      const result = await response.json() as {
-        notifications: { email_failed: number; push_failed: number; push_sent: number }
-        push_recipients: number
-        push_pending: boolean
-      }
-      if (
-        !result.notifications
-        || typeof result.notifications.email_failed !== 'number'
-        || typeof result.notifications.push_failed !== 'number'
-        || typeof result.notifications.push_sent !== 'number'
-        || typeof result.push_recipients !== 'number'
-        || typeof result.push_pending !== 'boolean'
-      ) {
-        throw new Error('Notification API returned an invalid response.')
-      }
-      const notificationErrors = []
-      if (result.push_pending || result.notifications.push_failed > 0) {
-        notificationErrors.push('some browser notifications could not be delivered')
-      }
-      if (result.notifications.email_failed > 0) {
-        notificationErrors.push('some email notifications could not be delivered')
-      }
-      if (notificationErrors.length) {
-        setManualError(`Trade published, but ${notificationErrors.join(' and ')}. Check the API notification logs.`)
-      } else if (result.notifications.push_sent > 0) {
-        setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published. Push notifications sent to ${result.notifications.push_sent} device(s).`)
-      } else if (result.push_recipients > 0) {
-        setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published. Its push notification was already processed.`)
-      } else {
-        setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published. No approved member devices have browser notifications enabled.`)
-      }
+      setManualNotice(`${manualDirection.toUpperCase()} ${symbol} manual trade published. Push notifications queued for the laptop relay.`)
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : 'Could not send manual trade notifications.'
-      setManualError(`Trade published, but notification dispatch failed: ${message}`)
+      const message = reason instanceof Error ? reason.message : 'Could not queue manual trade notifications.'
+      setManualError(`Trade published, but notification queueing failed: ${message}`)
     } finally {
       setManualBusy(false)
     }
@@ -394,11 +388,82 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     }
   }, [canRunRelay, relayEnabled, relaySymbol, user])
 
+  useEffect(() => {
+    if (!canRunRelay || !relayEnabled || !user || !adminProfilesDb) return
+    let active = true
+    let busy = false
+    const retryAfter = new Map<string, number>()
+    const processQueue = async () => {
+      if (busy) return
+      busy = true
+      try {
+        const snapshot = await get(ref(adminProfilesDb, 'manualNotificationQueue'))
+        const queue = snapshot.val()
+        if (!queue || typeof queue !== 'object' || Array.isArray(queue)) return
+        const token = await user.getIdToken()
+        for (const [requestId, value] of Object.entries(queue as Record<string, unknown>)) {
+          if (!isManualNotificationRequest(requestId, value)) {
+            retryAfter.set(requestId, Date.now() + 300_000)
+            if (active) setManualQueueNotice('A manual notification request is invalid; check the Firebase queue.')
+            continue
+          }
+          if (Date.now() < (retryAfter.get(requestId) ?? 0)) continue
+          retryAfter.set(requestId, Date.now() + 30_000)
+          try {
+            const response = await fetch(apiUrl('/api/notifications/manual-trade'), {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ symbol: value.symbol, trade_id: value.trade_id }),
+            })
+            if (!response.ok) throw new Error(`Notification API returned ${response.status}.`)
+            const result: unknown = await response.json()
+            if (!isManualNotificationResult(result)) {
+              throw new Error('Notification API returned an invalid response.')
+            }
+            if (result.push_pending || result.notifications.push_failed > 0 || result.notifications.email_failed > 0) {
+              retryAfter.set(requestId, Date.now() + 300_000)
+              if (active) setManualQueueNotice('Some manual trade notifications are pending; the laptop relay will retry.')
+              continue
+            }
+            await remove(ref(adminProfilesDb, `manualNotificationQueue/${requestId}`))
+            retryAfter.delete(requestId)
+            if (active) {
+              setManualQueueNotice(result.notifications.push_sent > 0
+                ? `Manual trade push sent to ${result.notifications.push_sent} device(s).`
+                : 'Manual trade notification processed; no member devices need a push.')
+            }
+          } catch (reason) {
+            if (active) {
+              const message = reason instanceof Error ? reason.message : 'Could not dispatch a queued manual notification.'
+              setManualQueueNotice(`Manual notification is queued; relay retrying: ${message}`)
+            }
+          }
+        }
+      } catch (reason) {
+        if (active) {
+          const message = reason instanceof Error ? reason.message : 'Could not read the manual notification queue.'
+          setManualQueueNotice(`Manual notification relay unavailable: ${message}`)
+        }
+      } finally {
+        busy = false
+      }
+    }
+    void processQueue()
+    const interval = window.setInterval(() => void processQueue(), 5_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [canRunRelay, relayEnabled, user])
+
   return <div className="admin-shell"><header className="admin-topbar"><a className="brand" href={appPath('admin.html')} aria-label="NextGen Admin"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span><i /><small>ADMIN</small></a><div className="admin-user"><span>{adminEmail}</span><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={16} /></button></div></header>
     <main className="admin-content"><div className="admin-heading"><div><span className="eyebrow">OPERATIONS / ACCESS CONTROL</span><h1>Admin desk</h1><p>Review member requests and keep the market signal feed connected.</p></div><a className="secondary-button" href={appPath()}>Open user site</a></div>
       <div className="admin-metrics"><div className="admin-metric"><span>REGISTERED MEMBERS</span><strong>{users.length}</strong></div><div className="admin-metric"><span>WAITING FOR REVIEW</span><strong>{pendingCount}</strong></div><div className="admin-metric"><span>ACTIVE ACCESS</span><strong>{approvedCount}</strong></div></div>
       <div className="admin-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MEMBERS</span><h2>User access</h2></div><input className="admin-filter" aria-label="Search users" placeholder="Search name, email or phone" value={search} onChange={(event) => setSearch(event.target.value)} /></div>{error && <div className="admin-error" role="alert">{error}</div>}{notice && <div className="admin-success" role="status">{notice}</div>}<div className="user-list"><div className="user-row header"><span>MEMBER</span><span>CONTACT</span><span>NIC</span><span>STATUS</span><span>ACTIONS</span></div>{filteredUsers.length ? filteredUsers.map((item) => <UserRow key={item.uid} item={item} busy={workingUid === item.uid} onApprove={() => void setAccess(item, 'approved')} onRevoke={() => void setAccess(item, 'disabled')} />) : <div className="list-empty">{users.length ? 'No matching members.' : 'No user registrations yet.'}</div>}</div></section>
-        <aside className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MT5 Â· PYTHON ENGINE</span><h2>Signal relay</h2></div><Radio size={16} color="#63736a" /></div><div className="relay-body"><div className={`relay-status ${relayIsActive ? 'running' : ''}`}><i />{relayIsActive ? 'Relay is polling every 5 seconds' : relayEnabled ? 'Start requested · waiting for laptop relay' : 'Relay is stopped'}</div><label className="field-label" htmlFor="relay-symbol" style={{ display: 'block', marginTop: 16, color: '#78827c', fontSize: 9 }}>MT5 SYMBOL</label><div className="symbol-picker" style={{ marginTop: 6, width: '100%' }}><input id="relay-symbol" value={relaySymbol} disabled={relayEnabled || relayBusy} onChange={(event) => setRelaySymbol(event.target.value.toUpperCase())} aria-label="Relay symbol" /><button type="button" title="Reset symbol" aria-label="Reset symbol" disabled={relayEnabled || relayBusy} onClick={() => setRelaySymbol('GOLD')}><RefreshCw size={13} /></button></div><button className={`relay-button ${relayEnabled ? 'stop' : ''}`} type="button" disabled={!validRelaySymbol || !adminUids.size || relayBusy} onClick={() => void requestRelayState(!relayEnabled)}>{relayBusy ? 'Updating relay…' : relayEnabled ? 'Stop relay' : 'Start signal relay'}</button>{!canRunRelay && <small className="password-message">Keep the MT5 laptop and its local Admin page open so it can receive this request.</small>}{!validRelaySymbol && <small className="password-message">Use 2–20 letters, numbers, dots, underscores, hyphens or #.</small>}{relayError && <div className="admin-error" role="alert">{relayError}</div>}{relayNotice && <div className="admin-warning" role="status">{relayNotice}</div>}<div className="relay-meta"><span>LAST CHECK <strong>{relayUpdated}</strong></span><span>PUBLISHED SIGNALS <strong>{signalCount}</strong></span></div><p className="relay-note">The laptop relay reads start/stop requests from Firebase, then sends engine signals every 5 seconds and chart candles every 30 seconds. The MT5 API stays local and is never exposed to the internet.</p></div></aside></div>
+        <aside className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MT5 Â· PYTHON ENGINE</span><h2>Signal relay</h2></div><Radio size={16} color="#63736a" /></div><div className="relay-body"><div className={`relay-status ${relayIsActive ? 'running' : ''}`}><i />{relayIsActive ? 'Relay is polling every 5 seconds' : relayEnabled ? 'Start requested · waiting for laptop relay' : 'Relay is stopped'}</div><label className="field-label" htmlFor="relay-symbol" style={{ display: 'block', marginTop: 16, color: '#78827c', fontSize: 9 }}>MT5 SYMBOL</label><div className="symbol-picker" style={{ marginTop: 6, width: '100%' }}><input id="relay-symbol" value={relaySymbol} disabled={relayEnabled || relayBusy} onChange={(event) => setRelaySymbol(event.target.value.toUpperCase())} aria-label="Relay symbol" /><button type="button" title="Reset symbol" aria-label="Reset symbol" disabled={relayEnabled || relayBusy} onClick={() => setRelaySymbol('GOLD')}><RefreshCw size={13} /></button></div><button className={`relay-button ${relayEnabled ? 'stop' : ''}`} type="button" disabled={!validRelaySymbol || !adminUids.size || relayBusy} onClick={() => void requestRelayState(!relayEnabled)}>{relayBusy ? 'Updating relay…' : relayEnabled ? 'Stop relay' : 'Start signal relay'}</button>{!canRunRelay && <small className="password-message">Keep the MT5 laptop and its local Admin page open so it can receive this request.</small>}{!validRelaySymbol && <small className="password-message">Use 2–20 letters, numbers, dots, underscores, hyphens or #.</small>}{relayError && <div className="admin-error" role="alert">{relayError}</div>}{relayNotice && <div className="admin-warning" role="status">{relayNotice}</div>}{manualQueueNotice && <div className="admin-warning" role="status">{manualQueueNotice}</div>}<div className="relay-meta"><span>LAST CHECK <strong>{relayUpdated}</strong></span><span>PUBLISHED SIGNALS <strong>{signalCount}</strong></span></div><p className="relay-note">The laptop relay reads manual notification requests from Firebase, then sends them through its local API. Keep this page open while the relay is active; the MT5 API is never exposed to the internet.</p></div></aside></div>
       <section className="admin-panel manual-admin-panel">
         <div className="admin-panel-heading"><div><span className="eyebrow">ADMIN-ONLY PUBLISHING</span><h2>Manual trade</h2></div><span className="manual-badge">MANUAL</span></div>
         <form className="manual-form" onSubmit={(event) => void publishManualTrade(event)}>

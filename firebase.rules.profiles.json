@@ -68,6 +68,17 @@
         }
       }
     },
+    "manualNotificationQueue": {
+      ".read": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
+      ".write": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
+      "$tradeId": {
+        ".validate": "newData.hasChildren(['symbol', 'trade_id', 'requestedAt']) && newData.child('trade_id').val() === $tradeId",
+        "symbol": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9._#-]{2,20}$/)" },
+        "trade_id": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/)" },
+        "requestedAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
+        "$other": { ".validate": false }
+      }
+    },
     "market": {
       "$symbol": {
         ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || root.child('users').child(auth.uid).child('status').val() === 'approved')",
