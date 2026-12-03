@@ -14,6 +14,13 @@
         "createdAt": { ".validate": "newData.isNumber()" },
         "reviewedAt": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && newData.isNumber()" },
         "reviewedBy": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && newData.isString()" },
+        "activeSession": {
+          ".write": "auth != null && auth.uid === $uid && root.child('users').child($uid).exists()",
+          ".validate": "newData.hasChildren(['id', 'updatedAt'])",
+          "id": { ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)" },
+          "updatedAt": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        },
         "pushSubscriptions": {
           "$subscriptionSlot": {
             ".write": "auth != null && $subscriptionSlot.matches(/^slot_[0-9]$/) && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (auth.uid === $uid && root.child('users').child($uid).child('status').val() === 'approved'))",
@@ -31,7 +38,7 @@
           }
         },
         "$other": {
-          ".validate": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || ($other === 'pushSubscriptions' && auth.uid === $uid && root.child('users').child($uid).child('status').val() === 'approved'))"
+          ".validate": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || ($other === 'pushSubscriptions' && auth.uid === $uid && root.child('users').child($uid).child('status').val() === 'approved') || ($other === 'activeSession' && auth.uid === $uid))"
         }
       }
     },
