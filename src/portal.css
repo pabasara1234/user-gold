@@ -2159,3 +2159,36 @@ body {
 .pending-icon { border-color: #cbd9c7; background: #e9f1e8; color: #255F38; }
 .setup-panel .secondary-button,
 .pending-panel .secondary-button { border-color: #bfceba; background: #fff; color: #255F38; }
+
+@media (max-width: 720px) {
+  .member-site .desk-title-row .eyebrow,
+  .member-site .section-caption,
+  .member-site .signal-time,
+  .member-site .signal-level span,
+  .member-site .target-grid > div > span,
+  .member-site .session-counts,
+  .member-site .desk-disclaimer { font-size: 10px; }
+  .member-site .desk-title-row p,
+  .member-site .signal-setup,
+  .member-site .trade-analysis-copy p,
+  .member-site .info-card p,
+  .member-site .about-card p,
+  .member-site .plan-card ul,
+  .member-site .payment-note p { font-size: 12px; }
+  .member-site .section-caption { max-width: 150px; }
+  .member-site .signal-level strong,
+  .member-site .trade-analysis-levels .signal-level strong { font-size: 12px; }
+  .member-site .desk-footer { font-size: 8px; }
+  .member-site .mobile-more-trigger,
+  .member-site .mobile-settings-link { width: 44px; height: 44px; }
+  .member-site .mobile-more-trigger svg,
+  .member-site .mobile-settings-link svg { width: 22px; height: 22px; }
+  .member-site .mobile-more-heading { font-size: 10px; }
+  .member-site .mobile-more-menu a { font-size: 12px; }
+  .member-auth-screen .auth-card .auth-form label { font-size: 11px; }
+  .member-auth-screen .auth-card .auth-subtitle,
+  .member-auth-screen .auth-card .auth-form input { font-size: 12px; }
+  .member-auth-screen .auth-card .forgot-password,
+  .member-auth-screen .auth-card .auth-switch { font-size: 11px; }
+  .member-auth-screen .auth-card .privacy-note { font-size: 10px; }
+}
