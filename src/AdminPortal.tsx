@@ -41,6 +41,13 @@ function isManualNotificationResult(value: unknown): value is ManualNotification
     && typeof result.push_pending === 'boolean'
 }
 
+function isMissingManualTradeResponse(value: unknown): boolean {
+  return typeof value === 'object'
+    && value !== null
+    && 'detail' in value
+    && value.detail === 'Manual trade was not found'
+}
+
 function AdminRoot() {
   const { user, loading, isAdmin, login, logout } = useAuth()
   if (!firebaseReady) return <div className="admin-login-screen"><div className="admin-login-panel"><Brand /><span className="eyebrow">CONFIGURATION NEEDED</span><h1>Connect Firebase first</h1><p>Set the Firebase project values before opening access management.</p></div></div>
@@ -274,8 +281,9 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     setManualError('')
     setManualNotice('')
     try {
+      await remove(ref(adminProfilesDb, `manualNotificationQueue/${trade.id}`))
       await remove(ref(adminProfilesDb, `manualSignals/${signalSymbolKey(trade.symbol)}/${trade.id}`))
-      setManualNotice(`${trade.symbol} manual trade removed.`)
+      setManualNotice(`${trade.symbol} manual trade removed; any queued notification was canceled.`)
     } catch (reason) {
       setManualError(reason instanceof Error ? reason.message : 'Could not remove the manual trade.')
     } finally {
@@ -418,7 +426,17 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
               },
               body: JSON.stringify({ symbol: value.symbol, trade_id: value.trade_id }),
             })
-            if (!response.ok) throw new Error(`Notification API returned ${response.status}.`)
+            if (!response.ok) {
+              if (response.status === 404 && isMissingManualTradeResponse(await response.json())) {
+                await remove(ref(adminProfilesDb, `manualNotificationQueue/${requestId}`))
+                retryAfter.delete(requestId)
+                if (active) {
+                  setManualQueueNotice('Manual trade no longer exists; its queued notification was cleared. Republish the trade if members should be notified.')
+                }
+                continue
+              }
+              throw new Error(`Notification API returned ${response.status}.`)
+            }
             const result: unknown = await response.json()
             if (!isManualNotificationResult(result)) {
               throw new Error('Notification API returned an invalid response.')
