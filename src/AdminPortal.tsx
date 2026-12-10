@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { get, onValue, push, ref, remove, set, update, serverTimestamp } from 'firebase/database'
-import { CircleAlert, LogOut, Radio, RefreshCw, ShieldCheck, UserCheck, UserX } from 'lucide-react'
+import { CircleAlert, LogOut, Radio, RefreshCw, ShieldCheck, Trash2, UserCheck, UserX } from 'lucide-react'
 import { AuthProvider } from './auth'
 import { useAuth, type UserProfile } from './auth-context'
 import { adminProfilesDb, adminUids, firebaseReady, signalSymbolKey } from './firebase'
@@ -87,6 +87,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [workingUid, setWorkingUid] = useState('')
+  const [deletingUid, setDeletingUid] = useState('')
   const [relayEnabled, setRelayEnabled] = useState(false)
   const [relaySymbol, setRelaySymbol] = useState('GOLD')
   const [relayUpdated, setRelayUpdated] = useState('Not started')
@@ -140,6 +141,28 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
       setError(reason instanceof Error ? reason.message : 'Could not update user access.')
     } finally {
       setWorkingUid('')
+    }
+  }
+
+  async function deleteUserProfile(target: ManagedUser) {
+    if (!adminProfilesDb || !user) return
+    if (adminUids.has(target.uid) || target.uid === user.uid) {
+      setError('Administrator accounts cannot be deleted from this panel.')
+      return
+    }
+    const name = target.fullName || target.email || 'this user'
+    if (!window.confirm(`Delete ${name}'s Firebase profile and saved profile data? This cannot be undone. Their Firebase sign-in account and password will not be deleted.`)) return
+
+    setDeletingUid(target.uid)
+    setError('')
+    setNotice('')
+    try {
+      await remove(ref(adminProfilesDb, `users/${target.uid}`))
+      setNotice(`${name}'s Firebase profile data was deleted. Their Firebase sign-in account still exists.`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not delete the user profile.')
+    } finally {
+      setDeletingUid('')
     }
   }
 
@@ -281,8 +304,10 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     setManualError('')
     setManualNotice('')
     try {
-      await remove(ref(adminProfilesDb, `manualNotificationQueue/${trade.id}`))
-      await remove(ref(adminProfilesDb, `manualSignals/${signalSymbolKey(trade.symbol)}/${trade.id}`))
+      await update(ref(adminProfilesDb), {
+        [`manualNotificationQueue/${trade.id}`]: null,
+        [`manualSignals/${signalSymbolKey(trade.symbol)}/${trade.id}`]: null,
+      })
       setManualNotice(`${trade.symbol} manual trade removed; any queued notification was canceled.`)
     } catch (reason) {
       setManualError(reason instanceof Error ? reason.message : 'Could not remove the manual trade.')
@@ -480,7 +505,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   return <div className="admin-shell"><header className="admin-topbar"><a className="brand" href={appPath('admin.html')} aria-label="NextGen Admin"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span><i /><small>ADMIN</small></a><div className="admin-user"><span>{adminEmail}</span><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={16} /></button></div></header>
     <main className="admin-content"><div className="admin-heading"><div><span className="eyebrow">OPERATIONS / ACCESS CONTROL</span><h1>Admin desk</h1><p>Review member requests and keep the market signal feed connected.</p></div><a className="secondary-button" href={appPath()}>Open user site</a></div>
       <div className="admin-metrics"><div className="admin-metric"><span>REGISTERED MEMBERS</span><strong>{users.length}</strong></div><div className="admin-metric"><span>WAITING FOR REVIEW</span><strong>{pendingCount}</strong></div><div className="admin-metric"><span>ACTIVE ACCESS</span><strong>{approvedCount}</strong></div></div>
-      <div className="admin-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MEMBERS</span><h2>User access</h2></div><input className="admin-filter" aria-label="Search users" placeholder="Search name, email or phone" value={search} onChange={(event) => setSearch(event.target.value)} /></div>{error && <div className="admin-error" role="alert">{error}</div>}{notice && <div className="admin-success" role="status">{notice}</div>}<div className="user-list"><div className="user-row header"><span>MEMBER</span><span>CONTACT</span><span>NIC</span><span>STATUS</span><span>ACTIONS</span></div>{filteredUsers.length ? filteredUsers.map((item) => <UserRow key={item.uid} item={item} busy={workingUid === item.uid} onApprove={() => void setAccess(item, 'approved')} onRevoke={() => void setAccess(item, 'disabled')} />) : <div className="list-empty">{users.length ? 'No matching members.' : 'No user registrations yet.'}</div>}</div></section>
+      <div className="admin-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MEMBERS</span><h2>User access</h2></div><input className="admin-filter" aria-label="Search users" placeholder="Search name, email or phone" value={search} onChange={(event) => setSearch(event.target.value)} /></div>{error && <div className="admin-error" role="alert">{error}</div>}{notice && <div className="admin-success" role="status">{notice}</div>}<div className="user-list"><div className="user-row header"><span>MEMBER</span><span>CONTACT</span><span>NIC</span><span>STATUS</span><span>ACTIONS</span></div>{filteredUsers.length ? filteredUsers.map((item) => <UserRow key={item.uid} item={item} busy={workingUid === item.uid || deletingUid === item.uid} protectedUser={adminUids.has(item.uid)} onApprove={() => void setAccess(item, 'approved')} onRevoke={() => void setAccess(item, 'disabled')} onDelete={() => void deleteUserProfile(item)} />) : <div className="list-empty">{users.length ? 'No matching members.' : 'No user registrations yet.'}</div>}</div></section>
         <aside className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MT5 Â· PYTHON ENGINE</span><h2>Signal relay</h2></div><Radio size={16} color="#63736a" /></div><div className="relay-body"><div className={`relay-status ${relayIsActive ? 'running' : ''}`}><i />{relayIsActive ? 'Relay is polling every 5 seconds' : relayEnabled ? 'Start requested · waiting for laptop relay' : 'Relay is stopped'}</div><label className="field-label" htmlFor="relay-symbol" style={{ display: 'block', marginTop: 16, color: '#78827c', fontSize: 9 }}>MT5 SYMBOL</label><div className="symbol-picker" style={{ marginTop: 6, width: '100%' }}><input id="relay-symbol" value={relaySymbol} disabled={relayEnabled || relayBusy} onChange={(event) => setRelaySymbol(event.target.value.toUpperCase())} aria-label="Relay symbol" /><button type="button" title="Reset symbol" aria-label="Reset symbol" disabled={relayEnabled || relayBusy} onClick={() => setRelaySymbol('GOLD')}><RefreshCw size={13} /></button></div><button className={`relay-button ${relayEnabled ? 'stop' : ''}`} type="button" disabled={!validRelaySymbol || !adminUids.size || relayBusy} onClick={() => void requestRelayState(!relayEnabled)}>{relayBusy ? 'Updating relay…' : relayEnabled ? 'Stop relay' : 'Start signal relay'}</button>{!canRunRelay && <small className="password-message">Keep the MT5 laptop and its local Admin page open so it can receive this request.</small>}{!validRelaySymbol && <small className="password-message">Use 2–20 letters, numbers, dots, underscores, hyphens or #.</small>}{relayError && <div className="admin-error" role="alert">{relayError}</div>}{relayNotice && <div className="admin-warning" role="status">{relayNotice}</div>}{manualQueueNotice && <div className="admin-warning" role="status">{manualQueueNotice}</div>}<div className="relay-meta"><span>LAST CHECK <strong>{relayUpdated}</strong></span><span>PUBLISHED SIGNALS <strong>{signalCount}</strong></span></div><p className="relay-note">The laptop relay reads manual notification requests from Firebase, then sends them through its local API. Keep this page open while the relay is active; the MT5 API is never exposed to the internet.</p></div></aside></div>
       <section className="admin-panel manual-admin-panel">
         <div className="admin-panel-heading"><div><span className="eyebrow">ADMIN-ONLY PUBLISHING</span><h2>Manual trade</h2></div><span className="manual-badge">MANUAL</span></div>
@@ -517,8 +542,8 @@ function ManualLevels({ trade }: { trade: ManualTrade }) {
   </div>
 }
 
-function UserRow({ item, busy, onApprove, onRevoke }: { item: ManagedUser; busy: boolean; onApprove: () => void; onRevoke: () => void }) {
-  return <div className="user-row"><div className="user-cell"><strong>{item.fullName || 'Unnamed account'}</strong><small>{item.email}</small></div><div className="user-cell"><strong>{item.phone || 'â€”'}</strong><small>Registered member</small></div><div className="user-cell"><strong>{maskNic(item.nic || '')}</strong></div><span className={`user-status ${item.status}`}>{item.status}</span><div className="row-actions">{item.status === 'approved' ? <button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Revoke</button> : <><button type="button" disabled={busy} onClick={onApprove}><UserCheck size={12} /> Approve</button>{item.status !== 'denied' && <button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Deny</button>}</>}</div></div>
+function UserRow({ item, busy, protectedUser, onApprove, onRevoke, onDelete }: { item: ManagedUser; busy: boolean; protectedUser: boolean; onApprove: () => void; onRevoke: () => void; onDelete: () => void }) {
+  return <div className="user-row"><div className="user-cell"><strong>{item.fullName || 'Unnamed account'}</strong><small>{item.email}</small></div><div className="user-cell"><strong>{item.phone || 'â€”'}</strong><small>Registered member</small></div><div className="user-cell"><strong>{maskNic(item.nic || '')}</strong></div><span className={`user-status ${item.status}`}>{item.status}</span><div className="row-actions">{item.status === 'approved' ? <button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Revoke</button> : <><button type="button" disabled={busy} onClick={onApprove}><UserCheck size={12} /> Approve</button>{item.status !== 'denied' && <button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Deny</button>}</>}<button className="delete-profile" type="button" aria-label={`Delete ${item.fullName || 'user'} profile`} title={protectedUser ? 'Administrator profiles cannot be deleted here' : 'Delete user profile'} disabled={busy || protectedUser} onClick={onDelete}><Trash2 size={12} /></button></div></div>
 }
 
 function Brand() {

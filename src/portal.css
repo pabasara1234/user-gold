@@ -220,7 +220,7 @@ button { cursor: pointer; }
 .admin-panel-heading h2 { margin: 3px 0 0; font: 700 13px var(--display); letter-spacing: 0; }
 .admin-filter { width: min(220px, 45%); height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 3px; font-size: 10px; }
 .user-list { max-height: 600px; overflow: auto; }
-.user-row { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(125px, 1fr) minmax(105px, .8fr) minmax(85px, .6fr) 100px; gap: 9px; align-items: center; min-height: 58px; padding: 7px 12px; border-bottom: 1px solid #eef0ed; }
+.user-row { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(125px, 1fr) minmax(105px, .8fr) minmax(85px, .6fr) 130px; gap: 9px; align-items: center; min-height: 58px; padding: 7px 12px; border-bottom: 1px solid #eef0ed; }
 .user-row:last-child { border-bottom: 0; }
 .user-row.header { position: sticky; z-index: 1; top: 0; min-height: 31px; background: #f7f8f6; color: #8b9690; font: 8px var(--mono); }
 .user-cell { min-width: 0; display: grid; gap: 4px; }
@@ -233,6 +233,7 @@ button { cursor: pointer; }
 .row-actions { display: flex; justify-content: flex-end; gap: 4px; }
 .row-actions button { min-height: 27px; padding: 0 7px; border: 1px solid #dfe6e0; border-radius: 3px; background: white; color: #48725e; font-size: 8px; }
 .row-actions button.deny { color: #a65c4e; }
+.row-actions button.delete-profile { flex: 0 0 27px; padding: 0; color: #a65c4e; }
 .row-actions button:disabled { opacity: .45; cursor: not-allowed; }
 .list-empty { padding: 35px 20px; color: #89948d; font-size: 10px; text-align: center; }
 .relay-body { padding: 13px; }
@@ -331,7 +332,7 @@ button { cursor: pointer; }
   .manual-admin-levels { gap: 7px; }
   .admin-panel-heading { padding-inline: 10px; }
   .user-list { overflow-x: auto; }
-  .user-row { min-width: 640px; grid-template-columns: 145px 150px 105px 100px 100px; }
+  .user-row { min-width: 670px; grid-template-columns: 145px 150px 105px 100px 130px; }
   .user-row > :nth-child(4), .user-row.header > :nth-child(4) { display: grid; }
 }
 @media (max-width: 420px) {
