@@ -134,6 +134,10 @@ function Portal() {
   if (!authState.profile) return <PendingAccess title="Account details unavailable" detail="Your profile could not be found. Contact the administrator before retrying." />
   if (authState.profile.status === 'pending') return <PendingAccess title="Access request received" detail="Your account is waiting for admin approval. The signal desk will unlock as soon as access is granted." />
   if (authState.profile.status !== 'approved') return <PendingAccess title="Access is not active" detail="This account does not currently have signal desk access. Contact the administrator for help." />
+  if (
+    typeof authState.profile.subscriptionExpiresAt === 'number'
+    && authState.profile.subscriptionExpiresAt <= Date.now()
+  ) return <PendingAccess title="Subscription ended" detail="Your subscription period has ended. Contact the administrator to renew access." />
   return <SignalDesk profile={authState.profile} />
 }
 
@@ -272,7 +276,36 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   const renderedCandlesRef = useRef<Candle[]>([])
   const chartInitializedRef = useRef(false)
   const seenSignalIdsRef = useRef<{ symbol: string; ids: Set<string> } | null>(null)
+  const subscriptionReminderRef = useRef<string | null>(null)
   const latestSignals = useMemo(() => [...signals].sort((a, b) => b.entry_time - a.entry_time).slice(0, 3), [signals])
+  const subscriptionNotice = useMemo(() => {
+    if (typeof profile.subscriptionExpiresAt !== 'number') return ''
+    const remainingMs = profile.subscriptionExpiresAt - Date.now()
+    const remainingDays = Math.ceil(remainingMs / (24 * 60 * 60 * 1000))
+    if (remainingMs <= 0) return 'Your free trial/subscription has ended.'
+    if (remainingDays <= 2) {
+      return profile.subscriptionPlan === 'trial7'
+        ? `Your 7-day free trial ends ${remainingDays === 1 ? 'tomorrow' : 'today'}.`
+        : `Your subscription ends ${remainingDays === 1 ? 'tomorrow' : `in ${remainingDays} days`}.`
+    }
+    return ''
+  }, [profile.subscriptionExpiresAt, profile.subscriptionPlan])
+
+  useEffect(() => {
+    if (!subscriptionNotice || !pushEnabled || Notification.permission !== 'granted') return
+    const reminderKey = `${profile.uid}-${profile.subscriptionExpiresAt}-${subscriptionNotice}`
+    if (subscriptionReminderRef.current === reminderKey) return
+    subscriptionReminderRef.current = reminderKey
+    try {
+      new Notification(profile.subscriptionPlan === 'trial7' ? 'Free trial ending' : 'Subscription ending', {
+        body: subscriptionNotice,
+        icon: appPath('nextgen-mark.svg'),
+        tag: `subscription-${profile.uid}`,
+      })
+    } catch {
+      // Browser notification is optional; the in-page reminder remains visible.
+    }
+  }, [profile.subscriptionExpiresAt, profile.subscriptionPlan, profile.uid, pushEnabled, subscriptionNotice])
   const currentPage = getMemberPage()
   const renderMemberNav = (className: string) => <nav className={className} aria-label="Member navigation">
     {memberNavItems.map((item) => {
@@ -618,6 +651,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
 
   return <div className="desk-shell member-site">
     <header className="desk-topbar member-topbar"><a className="brand" href={appPath()} aria-label="NextGen Signal Desk"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span></a>{renderMemberNav('desktop-member-nav')}<div className="topbar-actions"><span className="connection-label"><i /> LIVE ENGINE</span>{isAdmin && <a className="icon-control" href={appPath('admin.html')} aria-label="Admin management" title="Admin management"><ShieldCheck size={16} /></a>}<button className={`icon-control ${pushEnabled ? 'alerts-enabled' : ''}`} type="button" aria-label={pushEnabled ? 'Turn off browser notifications' : 'Enable browser notifications'} title={pushEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'} onClick={() => void toggleBrowserNotifications()} disabled={pushBusy}><Bell size={16} /></button><a className="icon-control account-settings-control" href={memberPageHref('settings')} aria-label="Account settings" title="Account settings"><UserRound size={17} /></a><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={17} /></button></div></header>
+    {subscriptionNotice && <div className="subscription-expiry-notice" role="alert">{subscriptionNotice}</div>}
     {pushMessage && <div className="notification-preference" role="status">{pushMessage}<button type="button" aria-label="Dismiss notification message" onClick={() => setPushMessage('')}><X size={14} /></button></div>}
     <main className="desk-content">
       <div className="desk-title-row page-title-row"><div><span className="eyebrow">{currentPage === 'home' ? <>MARKET OVERVIEW <b>/</b> {symbol}</> : `MEMBER AREA / ${memberNavItems.find((item) => item.id === currentPage)?.label.toUpperCase()}`}</span><h1>{currentPage === 'home' ? `Good day, ${profile.fullName.split(' ')[0]}` : memberPageTitles[currentPage].title}</h1><p>{currentPage === 'home' ? 'Your live GOLD chart, confirmed signals, and market context in one place.' : memberPageTitles[currentPage].description}</p></div>{currentPage === 'home' && <form className="symbol-picker" onSubmit={chooseSymbol}><label htmlFor="symbol-input">SYMBOL</label><input id="symbol-input" value={symbolInput} onChange={(event) => setSymbolInput(event.target.value)} aria-label="Market symbol" /><button type="submit" title="Load symbol" aria-label="Load symbol"><RefreshCw size={15} /></button></form>}</div>

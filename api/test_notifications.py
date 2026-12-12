@@ -63,6 +63,33 @@ class NotificationConfigurationTests(unittest.TestCase):
         self.assertEqual(email_targets, ["approved"])
         self.assertEqual(push_targets, {"approved": ["browser-a"]})
 
+    def test_notification_targets_exclude_expired_subscriptions(self):
+        now_ms = int(main.dt.datetime.now(main.dt.timezone.utc).timestamp() * 1000)
+        users = {
+            "active": {
+                "status": "approved",
+                "email": "active@example.com",
+                "subscriptionPlan": "month1",
+                "subscriptionExpiresAt": now_ms + 86400000,
+            },
+            "expired": {
+                "status": "approved",
+                "email": "expired@example.com",
+                "subscriptionPlan": "trial7",
+                "subscriptionExpiresAt": now_ms - 86400000,
+            },
+            "unlimited": {
+                "status": "approved",
+                "email": "unlimited@example.com",
+                "subscriptionPlan": "unlimited",
+            },
+        }
+        with patch("main.firebase_db.reference") as reference:
+            reference.return_value.get.return_value = users
+            email_targets, _ = main._notification_targets(object())
+
+        self.assertEqual(email_targets, ["active", "unlimited"])
+
     def test_dispatch_is_pending_only_while_a_recipient_is_unsent(self):
         self.assertTrue(main._has_pending_notification({
             "emailRecipients": ["member"],

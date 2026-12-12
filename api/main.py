@@ -173,7 +173,17 @@ def require_market_access(request: Request) -> None:
     uid = verify_firebase_uid(request)
     if uid not in FIREBASE_ADMIN_UIDS:
         profile = firebase_db.reference(f"users/{uid}", app=get_firebase_app()).get()
-        if not isinstance(profile, dict) or profile.get("status") != "approved":
+        expires_at = profile.get("subscriptionExpiresAt") if isinstance(profile, dict) else None
+        subscription_active = (
+            profile.get("subscriptionPlan") == "unlimited"
+            or not isinstance(expires_at, (int, float))
+            or expires_at > int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
+        )
+        if (
+            not isinstance(profile, dict)
+            or profile.get("status") != "approved"
+            or not subscription_active
+        ):
             raise HTTPException(status_code=403, detail="Administrator approval is required")
 
 
@@ -307,11 +317,17 @@ def _approved_notification_users(signal_app: object) -> dict[str, dict]:
     users = firebase_db.reference("users", app=signal_app).get()
     if not isinstance(users, dict):
         return {}
+    now_ms = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
     return {
         str(uid): profile
         for uid, profile in users.items()
         if isinstance(profile, dict)
         and profile.get("status") == "approved"
+        and (
+            profile.get("subscriptionPlan") == "unlimited"
+            or not isinstance(profile.get("subscriptionExpiresAt"), (int, float))
+            or profile.get("subscriptionExpiresAt") > now_ms
+        )
         and isinstance(profile.get("email"), str)
         and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", profile["email"].strip())
     }
@@ -672,7 +688,13 @@ def require_notification_access(request: Request) -> str:
     uid = verify_firebase_uid(request)
     if uid not in FIREBASE_ADMIN_UIDS:
         profile = firebase_db.reference(f"users/{uid}", app=get_firebase_app()).get()
-        if not isinstance(profile, dict) or profile.get("status") != "approved":
+        expires_at = profile.get("subscriptionExpiresAt") if isinstance(profile, dict) else None
+        subscription_active = (
+            profile.get("subscriptionPlan") == "unlimited"
+            or not isinstance(expires_at, (int, float))
+            or expires_at > int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
+        )
+        if not isinstance(profile, dict) or profile.get("status") != "approved" or not subscription_active:
             raise HTTPException(status_code=403, detail="Administrator approval is required")
     return uid
 

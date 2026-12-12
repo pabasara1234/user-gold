@@ -210,7 +210,7 @@ button { cursor: pointer; }
 .admin-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 15px; margin-bottom: 20px; }
 .admin-heading h1 { margin: 5px 0 3px; font: 700 25px var(--display); letter-spacing: 0; }
 .admin-heading p { margin: 0; color: var(--muted); font-size: 11px; }
-.admin-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 14px; }
+.admin-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 14px; }
 .admin-metric { padding: 13px 15px; border: 1px solid var(--line); border-radius: 4px; background: white; }
 .admin-metric span { display: block; color: #89948d; font: 8px var(--mono); }
 .admin-metric strong { display: block; margin-top: 5px; color: #2f3d35; font: 700 21px var(--display); }
@@ -220,7 +220,7 @@ button { cursor: pointer; }
 .admin-panel-heading h2 { margin: 3px 0 0; font: 700 13px var(--display); letter-spacing: 0; }
 .admin-filter { width: min(220px, 45%); height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 3px; font-size: 10px; }
 .user-list { max-height: 600px; overflow: auto; }
-.user-row { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(125px, 1fr) minmax(105px, .8fr) minmax(85px, .6fr) 130px; gap: 9px; align-items: center; min-height: 58px; padding: 7px 12px; border-bottom: 1px solid #eef0ed; }
+.user-row { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(125px, 1fr) minmax(105px, .8fr) minmax(120px, .8fr) 220px; gap: 9px; align-items: center; min-height: 58px; padding: 7px 12px; border-bottom: 1px solid #eef0ed; }
 .user-row:last-child { border-bottom: 0; }
 .user-row.header { position: sticky; z-index: 1; top: 0; min-height: 31px; background: #f7f8f6; color: #8b9690; font: 8px var(--mono); }
 .user-cell { min-width: 0; display: grid; gap: 4px; }
@@ -235,6 +235,17 @@ button { cursor: pointer; }
 .row-actions button.deny { color: #a65c4e; }
 .row-actions button.delete-profile { flex: 0 0 27px; padding: 0; color: #a65c4e; }
 .row-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.admin-member-tools { display: flex; align-items: center; gap: 8px; }
+.download-users-button { min-height: 30px; padding: 0 9px; border: 1px solid #dfe6e0; border-radius: 3px; background: white; color: #48725e; font-size: 9px; }
+.subscription-plan-select { min-height: 27px; max-width: 116px; border: 1px solid #dfe6e0; border-radius: 3px; background: white; font-size: 8px; }
+.subscription-cell { display: grid; gap: 4px; }
+.subscription-cell small { color: #89948d; font-size: 8px; }
+.subscription-plan { width: max-content; max-width: 116px; padding: 4px 5px; border-radius: 3px; background: #eef2ef; color: #657269; font: 8px var(--mono); }
+.subscription-plan.trial { background: #fde7e2; color: #b65b49; }
+.subscription-plan.unlimited { background: #e8f3ed; color: #28775f; }
+.trial-user { background: #fffaf8; }
+.expired-user { background: #fff7f5; }
+.subscription-expiry-notice { position: sticky; z-index: 14; top: 62px; margin: 0 12px 10px; padding: 10px 12px; border: 1px solid #edc9c1; border-radius: 8px; background: #fff7f5; color: #a65c4e; font-size: 11px; text-align: center; }
 .list-empty { padding: 35px 20px; color: #89948d; font-size: 10px; text-align: center; }
 .relay-body { padding: 13px; }
 .relay-status { display: flex; align-items: center; gap: 8px; color: #657269; font-size: 10px; }
@@ -321,7 +332,7 @@ button { cursor: pointer; }
   .admin-heading { align-items: flex-start; }
   .admin-heading h1 { font-size: 22px; }
   .admin-heading p { max-width: 230px; line-height: 1.5; }
-  .admin-metrics { gap: 6px; }
+  .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .admin-metric { padding: 10px; }
   .admin-metric span { min-height: 20px; font-size: 7px; line-height: 1.4; }
   .admin-metric strong { font-size: 18px; }
@@ -332,7 +343,7 @@ button { cursor: pointer; }
   .manual-admin-levels { gap: 7px; }
   .admin-panel-heading { padding-inline: 10px; }
   .user-list { overflow-x: auto; }
-  .user-row { min-width: 670px; grid-template-columns: 145px 150px 105px 100px 130px; }
+  .user-row { min-width: 770px; grid-template-columns: 145px 150px 105px 120px 220px; }
   .user-row > :nth-child(4), .user-row.header > :nth-child(4) { display: grid; }
 }
 @media (max-width: 420px) {

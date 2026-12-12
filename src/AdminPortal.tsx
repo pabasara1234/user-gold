@@ -18,6 +18,24 @@ type ManualNotificationResult = {
   push_pending: boolean
 }
 
+type SubscriptionPlan = 'trial7' | 'month1' | 'month3' | 'unlimited'
+
+const SUBSCRIPTION_PLANS: Array<{ value: SubscriptionPlan; label: string; days: number | null }> = [
+  { value: 'trial7', label: '7-day free trial', days: 7 },
+  { value: 'month1', label: '1 month', days: 30 },
+  { value: 'month3', label: '3 months', days: 90 },
+  { value: 'unlimited', label: 'Unlimited', days: null },
+]
+
+function subscriptionLabel(plan?: SubscriptionPlan) {
+  return SUBSCRIPTION_PLANS.find((item) => item.value === plan)?.label ?? 'Lifetime / legacy'
+}
+
+function csvCell(value: unknown) {
+  const text = value == null ? '' : String(value)
+  return `"${text.replaceAll('"', '""')}"`
+}
+
 function isManualNotificationRequest(id: string, value: unknown): value is ManualNotificationRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const request = value as Record<string, unknown>
@@ -110,6 +128,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   const filteredUsers = useMemo(() => users.filter((item) => `${item.fullName} ${item.email} ${item.phone}`.toLowerCase().includes(search.toLowerCase())), [users, search])
   const pendingCount = users.filter((item) => item.status === 'pending').length
   const approvedCount = users.filter((item) => item.status === 'approved').length
+  const trialCount = users.filter((item) => item.subscriptionPlan === 'trial7' && item.status === 'approved').length
   const validRelaySymbol = SYMBOL_PATTERN.test(relaySymbol)
   const validManualSymbol = SYMBOL_PATTERN.test(manualSymbol)
   const visibleManualTrades = validManualSymbol ? manualTrades.filter((trade) => trade.symbol === manualSymbol) : []
@@ -129,14 +148,26 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     }, () => setError('Could not read the profiles database. Check admin UID and database rules.'))
   }, [])
 
-  async function setAccess(target: ManagedUser, status: 'approved' | 'denied' | 'disabled') {
+  async function setAccess(target: ManagedUser, status: 'approved' | 'denied' | 'disabled', plan: SubscriptionPlan = 'month1') {
     if (!adminProfilesDb || !user) return
     setWorkingUid(target.uid)
     setError('')
     setNotice('')
     try {
-      await update(ref(adminProfilesDb, `users/${target.uid}`), { status, reviewedAt: serverTimestamp(), reviewedBy: user.uid })
-      setNotice(`${target.fullName} access ${status === 'approved' ? 'approved' : 'revoked'}.`)
+      const now = Date.now()
+      const selectedPlan = SUBSCRIPTION_PLANS.find((item) => item.value === plan)
+      const updates: Record<string, unknown> = { status, reviewedAt: serverTimestamp(), reviewedBy: user.uid }
+      if (status === 'approved') {
+        updates.subscriptionPlan = plan
+        updates.subscriptionExpiresAt = selectedPlan?.days ? now + selectedPlan.days * 24 * 60 * 60 * 1000 : null
+        updates.subscriptionGrantedAt = now
+        updates.subscriptionGrantedBy = user.uid
+        updates.subscriptionReminderSentAt = null
+      }
+      await update(ref(adminProfilesDb, `users/${target.uid}`), updates)
+      setNotice(status === 'approved'
+        ? `${target.fullName} approved for ${subscriptionLabel(plan)}.`
+        : `${target.fullName} access revoked.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not update user access.')
     } finally {
@@ -164,6 +195,34 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     } finally {
       setDeletingUid('')
     }
+  }
+
+  function downloadUsersCsv() {
+    const header = ['Name', 'Email', 'Phone', 'NIC', 'Status', 'Plan', 'Expires At', 'Created At']
+    const rows = users.map((item) => [
+      item.fullName,
+      item.email,
+      item.phone,
+      item.nic,
+      item.status,
+      subscriptionLabel(item.subscriptionPlan),
+      typeof item.subscriptionExpiresAt === 'number'
+        ? new Date(item.subscriptionExpiresAt).toISOString()
+        : '',
+      typeof item.createdAt === 'number'
+        ? new Date(item.createdAt).toISOString()
+        : '',
+    ])
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `nextgen-users-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
   }
 
   useEffect(() => {
@@ -504,8 +563,8 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
 
   return <div className="admin-shell"><header className="admin-topbar"><a className="brand" href={appPath('admin.html')} aria-label="NextGen Admin"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span><i /><small>ADMIN</small></a><div className="admin-user"><span>{adminEmail}</span><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={16} /></button></div></header>
     <main className="admin-content"><div className="admin-heading"><div><span className="eyebrow">OPERATIONS / ACCESS CONTROL</span><h1>Admin desk</h1><p>Review member requests and keep the market signal feed connected.</p></div><a className="secondary-button" href={appPath()}>Open user site</a></div>
-      <div className="admin-metrics"><div className="admin-metric"><span>REGISTERED MEMBERS</span><strong>{users.length}</strong></div><div className="admin-metric"><span>WAITING FOR REVIEW</span><strong>{pendingCount}</strong></div><div className="admin-metric"><span>ACTIVE ACCESS</span><strong>{approvedCount}</strong></div></div>
-      <div className="admin-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MEMBERS</span><h2>User access</h2></div><input className="admin-filter" aria-label="Search users" placeholder="Search name, email or phone" value={search} onChange={(event) => setSearch(event.target.value)} /></div>{error && <div className="admin-error" role="alert">{error}</div>}{notice && <div className="admin-success" role="status">{notice}</div>}<div className="user-list"><div className="user-row header"><span>MEMBER</span><span>CONTACT</span><span>NIC</span><span>STATUS</span><span>ACTIONS</span></div>{filteredUsers.length ? filteredUsers.map((item) => <UserRow key={item.uid} item={item} busy={workingUid === item.uid || deletingUid === item.uid} protectedUser={adminUids.has(item.uid)} onApprove={() => void setAccess(item, 'approved')} onRevoke={() => void setAccess(item, 'disabled')} onDelete={() => void deleteUserProfile(item)} />) : <div className="list-empty">{users.length ? 'No matching members.' : 'No user registrations yet.'}</div>}</div></section>
+      <div className="admin-metrics"><div className="admin-metric"><span>REGISTERED MEMBERS</span><strong>{users.length}</strong></div><div className="admin-metric"><span>WAITING FOR REVIEW</span><strong>{pendingCount}</strong></div><div className="admin-metric"><span>ACTIVE ACCESS</span><strong>{approvedCount}</strong></div><div className="admin-metric trial-metric"><span>7-DAY TRIALS</span><strong>{trialCount}</strong></div></div>
+      <div className="admin-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MEMBERS</span><h2>User access</h2></div><div className="admin-member-tools"><input className="admin-filter" aria-label="Search users" placeholder="Search name, email or phone" value={search} onChange={(event) => setSearch(event.target.value)} /><button type="button" className="download-users-button" onClick={downloadUsersCsv}>Download CSV</button></div></div>{error && <div className="admin-error" role="alert">{error}</div>}{notice && <div className="admin-success" role="status">{notice}</div>}<div className="user-list"><div className="user-row header"><span>MEMBER</span><span>CONTACT</span><span>NIC</span><span>SUBSCRIPTION</span><span>ACTIONS</span></div>{filteredUsers.length ? filteredUsers.map((item) => <UserRow key={item.uid} item={item} busy={workingUid === item.uid || deletingUid === item.uid} protectedUser={adminUids.has(item.uid)} onApprove={(plan) => void setAccess(item, 'approved', plan)} onRevoke={() => void setAccess(item, 'disabled')} onDelete={() => void deleteUserProfile(item)} />) : <div className="list-empty">{users.length ? 'No matching members.' : 'No user registrations yet.'}</div>}</div></section>
         <aside className="admin-panel"><div className="admin-panel-heading"><div><span className="eyebrow">MT5 Â· PYTHON ENGINE</span><h2>Signal relay</h2></div><Radio size={16} color="#63736a" /></div><div className="relay-body"><div className={`relay-status ${relayIsActive ? 'running' : ''}`}><i />{relayIsActive ? 'Relay is polling every 5 seconds' : relayEnabled ? 'Start requested · waiting for laptop relay' : 'Relay is stopped'}</div><label className="field-label" htmlFor="relay-symbol" style={{ display: 'block', marginTop: 16, color: '#78827c', fontSize: 9 }}>MT5 SYMBOL</label><div className="symbol-picker" style={{ marginTop: 6, width: '100%' }}><input id="relay-symbol" value={relaySymbol} disabled={relayEnabled || relayBusy} onChange={(event) => setRelaySymbol(event.target.value.toUpperCase())} aria-label="Relay symbol" /><button type="button" title="Reset symbol" aria-label="Reset symbol" disabled={relayEnabled || relayBusy} onClick={() => setRelaySymbol('GOLD')}><RefreshCw size={13} /></button></div><button className={`relay-button ${relayEnabled ? 'stop' : ''}`} type="button" disabled={!validRelaySymbol || !adminUids.size || relayBusy} onClick={() => void requestRelayState(!relayEnabled)}>{relayBusy ? 'Updating relay…' : relayEnabled ? 'Stop relay' : 'Start signal relay'}</button>{!canRunRelay && <small className="password-message">Keep the MT5 laptop and its local Admin page open so it can receive this request.</small>}{!validRelaySymbol && <small className="password-message">Use 2–20 letters, numbers, dots, underscores, hyphens or #.</small>}{relayError && <div className="admin-error" role="alert">{relayError}</div>}{relayNotice && <div className="admin-warning" role="status">{relayNotice}</div>}{manualQueueNotice && <div className="admin-warning" role="status">{manualQueueNotice}</div>}<div className="relay-meta"><span>LAST CHECK <strong>{relayUpdated}</strong></span><span>PUBLISHED SIGNALS <strong>{signalCount}</strong></span></div><p className="relay-note">The laptop relay reads manual notification requests from Firebase, then sends them through its local API. Keep this page open while the relay is active; the MT5 API is never exposed to the internet.</p></div></aside></div>
       <section className="admin-panel manual-admin-panel">
         <div className="admin-panel-heading"><div><span className="eyebrow">ADMIN-ONLY PUBLISHING</span><h2>Manual trade</h2></div><span className="manual-badge">MANUAL</span></div>
@@ -542,8 +601,33 @@ function ManualLevels({ trade }: { trade: ManualTrade }) {
   </div>
 }
 
-function UserRow({ item, busy, protectedUser, onApprove, onRevoke, onDelete }: { item: ManagedUser; busy: boolean; protectedUser: boolean; onApprove: () => void; onRevoke: () => void; onDelete: () => void }) {
-  return <div className="user-row"><div className="user-cell"><strong>{item.fullName || 'Unnamed account'}</strong><small>{item.email}</small></div><div className="user-cell"><strong>{item.phone || 'â€”'}</strong><small>Registered member</small></div><div className="user-cell"><strong>{maskNic(item.nic || '')}</strong></div><span className={`user-status ${item.status}`}>{item.status}</span><div className="row-actions">{item.status === 'approved' ? <button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Revoke</button> : <><button type="button" disabled={busy} onClick={onApprove}><UserCheck size={12} /> Approve</button>{item.status !== 'denied' && <button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Deny</button>}</>}<button className="delete-profile" type="button" aria-label={`Delete ${item.fullName || 'user'} profile`} title={protectedUser ? 'Administrator profiles cannot be deleted here' : 'Delete user profile'} disabled={busy || protectedUser} onClick={onDelete}><Trash2 size={12} /></button></div></div>
+function UserRow({ item, busy, protectedUser, onApprove, onRevoke, onDelete }: { item: ManagedUser; busy: boolean; protectedUser: boolean; onApprove: (plan: SubscriptionPlan) => void; onRevoke: () => void; onDelete: () => void }) {
+  const [plan, setPlan] = useState<SubscriptionPlan>(item.subscriptionPlan ?? 'month1')
+  const expiresLabel = typeof item.subscriptionExpiresAt === 'number'
+    ? new Intl.DateTimeFormat('en-LK', { timeZone: 'Asia/Colombo', year: 'numeric', month: 'short', day: 'numeric' }).format(item.subscriptionExpiresAt)
+    : item.subscriptionPlan === 'unlimited'
+      ? 'No expiry'
+      : 'Not set'
+  const expired = typeof item.subscriptionExpiresAt === 'number' && item.subscriptionExpiresAt <= Date.now()
+  const trial = item.subscriptionPlan === 'trial7'
+  return <div className={`user-row${trial ? ' trial-user' : ''}${expired ? ' expired-user' : ''}`}>
+    <div className="user-cell"><strong>{item.fullName || 'Unnamed account'}</strong><small>{item.email}</small></div>
+    <div className="user-cell"><strong>{item.phone || '—'}</strong><small>Registered member</small></div>
+    <div className="user-cell"><strong>{maskNic(item.nic || '')}</strong></div>
+    <div className="subscription-cell">
+      <span className={`subscription-plan ${trial ? 'trial' : item.subscriptionPlan ?? 'legacy'}`}>{subscriptionLabel(item.subscriptionPlan)}</span>
+      {item.status === 'approved' && <small>{expired ? 'Expired' : `Expires ${expiresLabel}`}</small>}
+    </div>
+    <div className="row-actions">
+      <select className="subscription-plan-select" aria-label={`Subscription for ${item.fullName}`} value={plan} disabled={busy} onChange={(event) => setPlan(event.target.value as SubscriptionPlan)}>
+        {SUBSCRIPTION_PLANS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      {item.status === 'approved'
+        ? <><button type="button" disabled={busy} onClick={() => onApprove(plan)}><UserCheck size={12} /> Renew</button><button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Revoke</button></>
+        : <><button type="button" disabled={busy} onClick={() => onApprove(plan)}><UserCheck size={12} /> Approve</button>{item.status !== 'denied' && <button className="deny" type="button" disabled={busy} onClick={onRevoke}><UserX size={12} /> Deny</button>}</>}
+      <button className="delete-profile" type="button" aria-label={`Delete ${item.fullName || 'user'} profile`} title={protectedUser ? 'Administrator profiles cannot be deleted here' : 'Delete user profile'} disabled={busy || protectedUser} onClick={onDelete}><Trash2 size={12} /></button>
+    </div>
+  </div>
 }
 
 function Brand() {

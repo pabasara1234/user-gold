@@ -9,6 +9,10 @@ export type UserProfile = {
   nic: string
   status: 'pending' | 'approved' | 'denied' | 'disabled'
   createdAt?: number
+  subscriptionPlan?: 'trial7' | 'month1' | 'month3' | 'unlimited'
+  subscriptionExpiresAt?: number
+  subscriptionGrantedAt?: number
+  subscriptionGrantedBy?: string
 }
 
 export type AuthContextValue = {

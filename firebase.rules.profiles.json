@@ -14,6 +14,11 @@
         "createdAt": { ".validate": "newData.isNumber()" },
         "reviewedAt": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && newData.isNumber()" },
         "reviewedBy": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && newData.isString()" },
+        "subscriptionPlan": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && (newData.val() === 'trial7' || newData.val() === 'month1' || newData.val() === 'month3' || newData.val() === 'unlimited')" },
+        "subscriptionExpiresAt": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && (newData.val() === null || newData.isNumber())" },
+        "subscriptionGrantedAt": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && newData.isNumber()" },
+        "subscriptionGrantedBy": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && newData.isString()" },
+        "subscriptionReminderSentAt": { ".validate": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' && (newData.val() === null || newData.isNumber())" },
         "activeSession": {
           ".write": "auth != null && auth.uid === $uid && root.child('users').child($uid).exists()",
           ".validate": "newData.hasChildren(['id', 'updatedAt'])",
@@ -44,13 +49,13 @@
     },
     "signals": {
       "$symbol": {
-        ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || root.child('users').child(auth.uid).child('status').val() === 'approved')",
+        ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (root.child('users').child(auth.uid).child('status').val() === 'approved' && (!root.child('users').child(auth.uid).child('subscriptionExpiresAt').exists() || root.child('users').child(auth.uid).child('subscriptionPlan').val() === 'unlimited' || root.child('users').child(auth.uid).child('subscriptionExpiresAt').val() > now)))",
         ".write": false
       }
     },
     "manualSignals": {
       "$symbol": {
-        ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || root.child('users').child(auth.uid).child('status').val() === 'approved')",
+        ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (root.child('users').child(auth.uid).child('status').val() === 'approved' && (!root.child('users').child(auth.uid).child('subscriptionExpiresAt').exists() || root.child('users').child(auth.uid).child('subscriptionPlan').val() === 'unlimited' || root.child('users').child(auth.uid).child('subscriptionExpiresAt').val() > now)))",
         "$tradeId": {
           ".write": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
           ".validate": "newData.hasChildren(['direction', 'entry_time', 'entry', 'stop', 'target', 'symbol', 'source', 'setup', 'outcome', 'created_by'])",
@@ -81,7 +86,7 @@
     },
     "market": {
       "$symbol": {
-        ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || root.child('users').child(auth.uid).child('status').val() === 'approved')",
+        ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (root.child('users').child(auth.uid).child('status').val() === 'approved' && (!root.child('users').child(auth.uid).child('subscriptionExpiresAt').exists() || root.child('users').child(auth.uid).child('subscriptionPlan').val() === 'unlimited' || root.child('users').child(auth.uid).child('subscriptionExpiresAt').val() > now)))",
         ".write": false
       }
     },

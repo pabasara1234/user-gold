@@ -128,7 +128,17 @@ export function AuthProvider({ children, session = 'user' }: { children: ReactNo
         profileUnsubscribe = onValue(ref(activeProfilesDb, `users/${nextUser.uid}`), (snapshot) => {
           if (disposed || authRevision !== revision || sessionRevoked) return
           profileReady = true
-          setProfile(snapshot.exists() ? snapshot.val() as UserProfile : null)
+          const nextProfile = snapshot.exists() ? snapshot.val() as UserProfile : null
+          if (
+            session === 'user'
+            && nextProfile?.status === 'approved'
+            && typeof nextProfile.subscriptionExpiresAt === 'number'
+            && nextProfile.subscriptionExpiresAt <= Date.now()
+          ) {
+            endSession('Your subscription period has ended. Contact the administrator to renew your access.')
+            return
+          }
+          setProfile(nextProfile)
           if (session === 'user' && snapshot.exists() && !sessionClaimStarted) {
             sessionClaimStarted = true
             void claimSession().catch(() => {
