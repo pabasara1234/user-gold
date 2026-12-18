@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import socket
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -228,6 +229,47 @@ class SignalNotificationDeliveryTests(unittest.TestCase):
         send_push.assert_called_once_with(
             profiles["users/member/pushSubscriptions/browser"], "GOLD", self.signal
         )
+
+    def test_admin_pushes_use_cached_subscriptions_and_send_concurrently(self):
+        subscriptions = {
+            "browser-a": {"endpoint": "https://push-a.example.com/"},
+            "browser-b": {"endpoint": "https://push-b.example.com/"},
+        }
+        users = {
+            "member": {
+                "status": "approved",
+                "email": "member@example.com",
+                "pushSubscriptions": subscriptions,
+            }
+        }
+        dispatch = {
+            "emailRecipients": [],
+            "emailSent": {},
+            "pushRecipients": {"member": ["browser-a", "browser-b"]},
+            "pushSent": {},
+        }
+        reference = MagicMock()
+        simultaneous_pushes = threading.Barrier(2)
+
+        def send_push(*_args):
+            simultaneous_pushes.wait(timeout=2)
+
+        with patch("main.firebase_db.reference", return_value=reference), patch(
+            "main._web_push_configuration_available", return_value=True
+        ), patch("main._send_web_push", side_effect=send_push):
+            results = main._dispatch_signal_notifications(
+                object(),
+                "GOLD",
+                "ADMIN_MESSAGES",
+                "message-id",
+                {"source": "admin_message", "text": "Update"},
+                dispatch,
+                users=users,
+                parallel_push=True,
+            )
+
+        self.assertEqual(results["push_sent"], 2)
+        reference.get.assert_not_called()
 
     def test_manual_trade_push_includes_manual_label_and_take_profit(self):
         manual_trade = {
@@ -530,6 +572,9 @@ class AdminMessageNotificationTests(unittest.TestCase):
         with patch("main.FIREBASE_ADMIN_UIDS", {"admin"}), patch(
             "main.firebase_db.reference",
             side_effect=lambda path, app=None: references[path],
+        ), patch(
+            "main._approved_notification_users",
+            return_value={"member": {"email": "member@example.com"}},
         ), patch("main._new_notification_dispatch", return_value=dispatch), patch(
             "main._dispatch_signal_notifications"
         ) as send_notifications:

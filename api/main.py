@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import datetime as dt
 import hashlib
 import ipaddress
@@ -10,6 +11,7 @@ import smtplib
 import socket
 import ssl
 import sys
+import time
 from contextlib import asynccontextmanager
 from email.message import EmailMessage
 from pathlib import Path
@@ -378,8 +380,12 @@ def _approved_notification_users(signal_app: object) -> dict[str, dict]:
     }
 
 
-def _notification_targets(signal_app: object) -> tuple[list[str], dict[str, list[str]]]:
-    users = _approved_notification_users(signal_app)
+def _notification_targets(
+    signal_app: object,
+    users: dict[str, dict] | None = None,
+) -> tuple[list[str], dict[str, list[str]]]:
+    if users is None:
+        users = _approved_notification_users(signal_app)
     push_targets = {}
     for uid, profile in users.items():
         subscriptions = profile.get("pushSubscriptions")
@@ -395,8 +401,12 @@ def _notification_targets(signal_app: object) -> tuple[list[str], dict[str, list
     return sorted(users), push_targets
 
 
-def _new_notification_dispatch(signal_app: object, timestamp: int) -> dict:
-    email_recipients, push_recipients = _notification_targets(signal_app)
+def _new_notification_dispatch(
+    signal_app: object,
+    timestamp: int,
+    users: dict[str, dict] | None = None,
+) -> dict:
+    email_recipients, push_recipients = _notification_targets(signal_app, users)
     if _smtp_configuration() is None:
         email_recipients = []
     return {
@@ -551,6 +561,7 @@ def _send_web_push(subscription: dict, symbol: str, signal: dict) -> None:
         data=json.dumps(payload),
         vapid_private_key=vapid_private_key,
         vapid_claims={"sub": subject},
+        timeout=5,
         ttl=300,
     )
 
@@ -584,10 +595,13 @@ def _dispatch_signal_notifications(
     signal: dict,
     dispatch: dict,
     dispatch_collection: str = "notificationDispatch",
+    users: dict[str, dict] | None = None,
+    parallel_push: bool = False,
 ) -> dict[str, int]:
     result = {"email_sent": 0, "email_failed": 0, "push_sent": 0, "push_failed": 0}
     dispatch_path = f"{dispatch_collection}/{symbol_key}/{signal_id}"
-    users = _approved_notification_users(signal_app)
+    if users is None:
+        users = _approved_notification_users(signal_app)
     email_recipients = dispatch.get("emailRecipients", [])
     email_sent = dispatch.get("emailSent", {})
     email_attempted = dispatch.get("emailAttemptedAt", {})
@@ -638,6 +652,7 @@ def _dispatch_signal_notifications(
     push_sent = dispatch.get("pushSent", {})
     push_attempted = dispatch.get("pushAttemptedAt", {})
     push_is_configured = _web_push_configuration_available()
+    push_jobs = []
     if isinstance(push_recipients, dict) and isinstance(push_sent, dict):
         for uid, subscription_ids in push_recipients.items():
             if not isinstance(subscription_ids, list):
@@ -652,9 +667,13 @@ def _dispatch_signal_notifications(
                 last_attempt = attempted_for_user.get(subscription_id, 0) if isinstance(attempted_for_user, dict) else 0
                 if isinstance(last_attempt, (int, float)) and now - last_attempt < 300:
                     continue
-                subscription = firebase_db.reference(
-                    f"users/{uid}/pushSubscriptions/{subscription_id}", app=signal_app
-                ).get()
+                profile = users.get(uid)
+                subscriptions = profile.get("pushSubscriptions") if isinstance(profile, dict) else None
+                subscription = (
+                    subscriptions.get(subscription_id)
+                    if isinstance(subscriptions, dict)
+                    else None
+                )
                 if not isinstance(subscription, dict):
                     firebase_db.reference(
                         f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
@@ -672,41 +691,58 @@ def _dispatch_signal_notifications(
                         "Browser notifications are pending: Web Push VAPID settings are incomplete.",
                     )
                     continue
-                try:
-                    firebase_db.reference(
-                        f"{dispatch_path}/pushAttemptedAt/{uid}/{subscription_id}",
-                        app=signal_app,
-                    ).set(now)
-                    _send_web_push(subscription, symbol, signal)
-                    firebase_db.reference(
-                        f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
-                        app=signal_app,
-                    ).set(True)
-                    result["push_sent"] += 1
-                except WebPushException as error:
-                    status_code = getattr(getattr(error, "response", None), "status_code", None)
-                    if status_code in (404, 410):
-                        firebase_db.reference(
-                            f"users/{uid}/pushSubscriptions/{subscription_id}",
-                            app=signal_app,
-                        ).delete()
-                        firebase_db.reference(
-                            f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
-                            app=signal_app,
-                        ).set(True)
-                    logger.exception(
-                        "Could not deliver web push notification for %s to approved user %s",
-                        signal_id,
-                        uid,
-                    )
-                    result["push_failed"] += 1
-                except Exception:
-                    logger.exception(
-                        "Could not deliver web push notification for %s to approved user %s",
-                        signal_id,
-                        uid,
-                    )
-                    result["push_failed"] += 1
+                push_jobs.append((uid, subscription_id, subscription))
+
+    def send_push(job: tuple[str, str, dict]) -> tuple[int, int]:
+        uid, subscription_id, subscription = job
+        try:
+            firebase_db.reference(
+                f"{dispatch_path}/pushAttemptedAt/{uid}/{subscription_id}",
+                app=signal_app,
+            ).set(now)
+            _send_web_push(subscription, symbol, signal)
+            firebase_db.reference(
+                f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
+                app=signal_app,
+            ).set(True)
+            return 1, 0
+        except WebPushException as error:
+            status_code = getattr(getattr(error, "response", None), "status_code", None)
+            if status_code in (404, 410):
+                firebase_db.reference(
+                    f"users/{uid}/pushSubscriptions/{subscription_id}",
+                    app=signal_app,
+                ).delete()
+                firebase_db.reference(
+                    f"{dispatch_path}/pushSent/{uid}/{subscription_id}",
+                    app=signal_app,
+                ).set(True)
+            logger.exception(
+                "Could not deliver web push notification for %s to approved user %s",
+                signal_id,
+                uid,
+            )
+            return 0, 1
+        except Exception:
+            logger.exception(
+                "Could not deliver web push notification for %s to approved user %s",
+                signal_id,
+                uid,
+            )
+            return 0, 1
+
+    if parallel_push and len(push_jobs) > 1:
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(len(push_jobs), 16)
+        ) as executor:
+            for sent, failed in executor.map(send_push, push_jobs):
+                result["push_sent"] += sent
+                result["push_failed"] += failed
+    else:
+        for job in push_jobs:
+            sent, failed = send_push(job)
+            result["push_sent"] += sent
+            result["push_failed"] += failed
 
     return result
 
@@ -739,6 +775,7 @@ def _has_pending_notification(dispatch: dict) -> bool:
 
 
 def _dispatch_admin_message_notification(signal_app: object, message_id: str) -> bool:
+    started_at = time.perf_counter()
     message = firebase_db.reference(
         f"adminMessages/{message_id}", app=signal_app
     ).get()
@@ -761,9 +798,14 @@ def _dispatch_admin_message_notification(signal_app: object, message_id: str) ->
         app=signal_app,
     )
     dispatch = dispatch_ref.get()
+    users = None
+    if not isinstance(dispatch, dict) or _has_pending_notification(dispatch):
+        users = _approved_notification_users(signal_app)
     if not isinstance(dispatch, dict):
         dispatch = _new_notification_dispatch(
-            signal_app, int(dt.datetime.now(dt.timezone.utc).timestamp())
+            signal_app,
+            int(dt.datetime.now(dt.timezone.utc).timestamp()),
+            users,
         )
         dispatch["emailRecipients"] = []
         dispatch["emailSent"] = {}
@@ -782,10 +824,18 @@ def _dispatch_admin_message_notification(signal_app: object, message_id: str) ->
             },
             dispatch,
             dispatch_collection=dispatch_collection,
+            users=users,
+            parallel_push=True,
         )
 
     latest_dispatch = dispatch_ref.get()
-    return not isinstance(latest_dispatch, dict) or not _has_pending_notification(latest_dispatch)
+    completed = not isinstance(latest_dispatch, dict) or not _has_pending_notification(latest_dispatch)
+    logger.info(
+        "Admin message notification %s processed in %.3fs",
+        message_id,
+        time.perf_counter() - started_at,
+    )
+    return completed
 
 
 def _process_admin_message_notification_queue() -> None:

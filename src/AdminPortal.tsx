@@ -328,17 +328,16 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     try {
       const messageRef = push(ref(adminProfilesDb, 'adminMessages'))
       if (!messageRef.key) throw new Error('Could not create a message ID.')
-      await set(messageRef, { text, createdAt: Date.now(), createdBy: user.uid })
-      setMessageDraft('')
-      try {
-        await set(ref(adminProfilesDb, `adminMessageNotificationQueue/${messageRef.key}`), {
+      const timestamp = Date.now()
+      await update(ref(adminProfilesDb), {
+        [`adminMessages/${messageRef.key}`]: { text, createdAt: timestamp, createdBy: user.uid },
+        [`adminMessageNotificationQueue/${messageRef.key}`]: {
           message_id: messageRef.key,
-          requestedAt: Date.now(),
-        })
-        setMessageNotice('Message published; browser notifications are queued. Keep the MT5 API running.')
-      } catch (reason) {
-        setMessageError(`Message was published, but its browser notification could not be queued: ${reason instanceof Error ? reason.message : 'Firebase request failed.'}`)
-      }
+          requestedAt: timestamp,
+        },
+      })
+      setMessageDraft('')
+      setMessageNotice('Message published; browser notifications are queued. Keep the MT5 API running.')
     } catch (reason) {
       setMessageError(reason instanceof Error ? reason.message : 'Could not publish the message.')
     } finally {
