@@ -356,8 +356,9 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
       await update(ref(adminProfilesDb), {
         [`adminMessages/${message.id}`]: null,
         [`adminMessageNotificationQueue/${message.id}`]: null,
+        [`adminMessageNotificationDispatch/ADMIN_MESSAGES/${message.id}`]: null,
       })
-      setMessageNotice('Message deleted from Firebase and the member website.')
+      setMessageNotice('Message and its Firebase notification records were deleted.')
     } catch (reason) {
       setMessageError(reason instanceof Error ? reason.message : 'Could not delete the message.')
     } finally {

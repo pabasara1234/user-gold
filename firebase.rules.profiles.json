@@ -74,6 +74,10 @@
         "$other": { ".validate": false }
       }
     },
+    "adminMessageNotificationDispatch": {
+      ".read": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
+      ".write": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'"
+    },
     "manualSignals": {
       "$symbol": {
         ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (root.child('users').child(auth.uid).child('status').val() === 'approved' && (!root.child('users').child(auth.uid).child('subscriptionExpiresAt').exists() || root.child('users').child(auth.uid).child('subscriptionPlan').val() === 'unlimited' || root.child('users').child(auth.uid).child('subscriptionExpiresAt').val() > now)))",
