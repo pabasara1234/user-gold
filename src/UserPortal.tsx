@@ -818,9 +818,15 @@ function TradeAnalysis({ signal }: { signal: Signal }) {
   const risk = Math.abs(signal.entry - signal.stop)
   const targetOne = signal.direction === 'buy' ? signal.entry + risk : signal.entry - risk
   const targetTwo = signal.direction === 'buy' ? signal.entry + risk * 2 : signal.entry - risk * 2
-  const setupLabel = signal.setup?.replace(/0\s*-\s*bar\s+sweep\s*\+\s*5\s*-\s*bar/gi, '').trim()
+  const hideBarTuningLabel = (text: string) => text
+    .replace(/\b\d+\s*-\s*bar\s+sweep\s*\+\s*\d+\s*-\s*bar(?:\s+BOS)?\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  const setupLabel = signal.setup ? hideBarTuningLabel(signal.setup) : ''
+  const description = signal.signal_strength ?? signal.key_source
+  const descriptionLabel = description ? hideBarTuningLabel(description) : ''
   return <article className={`trade-analysis-card ${signal.direction}`}>
-    <div className="trade-analysis-copy"><span className={`side-pill ${signal.direction}`}>{signal.direction.toUpperCase()} · {signal.symbol ?? 'GOLD'}</span><span className="analysis-session">{signal.session_name || 'Session not specified'}</span><h3>{setupLabel || (signal.setup ? 'Confirmed setup' : 'M5 Sweep + BOS')}</h3><p>{signal.signal_strength ?? signal.key_source ?? 'Confirmed setup based on the configured strategy rules.'}</p></div>
+    <div className="trade-analysis-copy"><span className={`side-pill ${signal.direction}`}>{signal.direction.toUpperCase()} · {signal.symbol ?? 'GOLD'}</span><span className="analysis-session">{signal.session_name || 'Session not specified'}</span><h3>{setupLabel || (signal.setup ? 'Confirmed setup' : 'M5 Sweep + BOS')}</h3><p>{descriptionLabel || 'Confirmed setup based on the configured strategy rules.'}</p></div>
     <div className="trade-analysis-levels"><Level label="ENTRY" value={signal.entry} /><Level label="STOP LOSS" value={signal.stop} /><Level label="RISK DISTANCE" value={risk} /><Level label="TP 1 · 1R" value={targetOne} /><Level label="TP 2 · 2R" value={targetTwo} /></div>
   </article>
 }
