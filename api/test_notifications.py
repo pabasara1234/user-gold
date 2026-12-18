@@ -609,6 +609,40 @@ class AdminMessageNotificationTests(unittest.TestCase):
 
 
 class AdminMessageNotificationWorkerTests(unittest.IsolatedAsyncioTestCase):
+    def test_new_admin_messages_are_requeued_if_client_queue_was_missed(self):
+        admin_message_ref = MagicMock()
+        admin_message_ref.get.return_value = {"createdBy": "admin"}
+        non_admin_message_ref = MagicMock()
+        non_admin_message_ref.get.return_value = {"createdBy": "member"}
+        queue_item_ref = MagicMock()
+        queue_item_ref.get.return_value = None
+        queue_ref = MagicMock()
+        queue_ref.child.return_value = queue_item_ref
+
+        def reference(path, app=None):
+            if path == "adminMessageNotificationQueue":
+                return queue_ref
+            if path == "adminMessages/admin-message":
+                return admin_message_ref
+            if path == "adminMessages/member-message":
+                return non_admin_message_ref
+            raise AssertionError(f"Unexpected Firebase path: {path}")
+
+        with patch("main.FIREBASE_PROJECT_ID", "project"), patch(
+            "main.FIREBASE_PROFILES_DATABASE_URL", "https://database.example"
+        ), patch("main.FIREBASE_ADMIN_UIDS", {"admin"}), patch(
+            "main.get_signals_firebase_app", return_value=object()
+        ), patch("main.firebase_db.reference", side_effect=reference):
+            main._queue_new_admin_message_notifications([
+                "admin-message",
+                "member-message",
+            ])
+
+        queue_ref.child.assert_called_once_with("admin-message")
+        queued_item = queue_item_ref.set.call_args.args[0]
+        self.assertEqual(queued_item["message_id"], "admin-message")
+        self.assertIsInstance(queued_item["requestedAt"], int)
+
     async def test_queue_update_wakes_worker_without_waiting_for_poll_fallback(self):
         notification_wakeup = asyncio.Event()
         processed_twice = asyncio.Event()

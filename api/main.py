@@ -11,6 +11,7 @@ import smtplib
 import socket
 import ssl
 import sys
+import threading
 import time
 from contextlib import asynccontextmanager
 from email.message import EmailMessage
@@ -106,7 +107,9 @@ class PushSubscriptionRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     notification_wakeup = asyncio.Event()
+    new_admin_message_ids: asyncio.Queue[str] = asyncio.Queue()
     notification_listener = None
+    admin_messages_listener = None
     if FIREBASE_PROJECT_ID and FIREBASE_PROFILES_DATABASE_URL:
         try:
             signal_app = get_signals_firebase_app()
@@ -124,8 +127,53 @@ async def lifespan(_app: FastAPI):
                 "Could not start realtime admin message notification listener; "
                 "using the polling fallback"
             )
+        try:
+            signal_app = get_signals_firebase_app()
+            messages_ref = firebase_db.reference("adminMessages", app=signal_app)
+            initial_messages = await asyncio.to_thread(messages_ref.get)
+            known_message_ids = (
+                set(initial_messages) if isinstance(initial_messages, dict) else set()
+            )
+            known_message_ids_lock = threading.Lock()
+
+            def on_admin_messages_event(event) -> None:
+                message_ids = set()
+                event_data = event.data
+                with known_message_ids_lock:
+                    if event.path == "/" and isinstance(event_data, dict):
+                        current_ids = set(event_data)
+                        message_ids = current_ids - known_message_ids
+                        known_message_ids.update(current_ids)
+                    else:
+                        path_parts = event.path.strip("/").split("/")
+                        if len(path_parts) == 1:
+                            message_id = path_parts[0]
+                            if isinstance(event_data, dict):
+                                if message_id not in known_message_ids:
+                                    message_ids.add(message_id)
+                                known_message_ids.add(message_id)
+                            elif event_data is None:
+                                known_message_ids.discard(message_id)
+                for message_id in message_ids:
+                    loop.call_soon_threadsafe(
+                        new_admin_message_ids.put_nowait, message_id
+                    )
+                loop.call_soon_threadsafe(notification_wakeup.set)
+
+            admin_messages_listener = await asyncio.to_thread(
+                messages_ref.listen,
+                on_admin_messages_event,
+            )
+            logger.info("Started realtime admin message recovery listener")
+        except Exception:
+            logger.exception(
+                "Could not start realtime admin message recovery listener"
+            )
     worker = asyncio.create_task(
-        _run_admin_message_notification_worker(notification_wakeup)
+        _run_admin_message_notification_worker(
+            notification_wakeup,
+            new_admin_message_ids,
+        )
     )
     try:
         yield
@@ -135,6 +183,11 @@ async def lifespan(_app: FastAPI):
                 await asyncio.to_thread(notification_listener.close)
             except Exception:
                 logger.exception("Could not close the admin message notification listener")
+        if admin_messages_listener is not None:
+            try:
+                await asyncio.to_thread(admin_messages_listener.close)
+            except Exception:
+                logger.exception("Could not close the admin message recovery listener")
         worker.cancel()
         try:
             await worker
@@ -864,11 +917,52 @@ def _process_admin_message_notification_queue() -> None:
             queue_ref.child(message_id).delete()
 
 
+def _queue_new_admin_message_notifications(message_ids: list[str]) -> None:
+    if not FIREBASE_PROJECT_ID or not FIREBASE_PROFILES_DATABASE_URL:
+        return
+    signal_app = get_signals_firebase_app()
+    queue_ref = firebase_db.reference("adminMessageNotificationQueue", app=signal_app)
+    for message_id in message_ids:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message_id):
+            continue
+        message = firebase_db.reference(
+            f"adminMessages/{message_id}", app=signal_app
+        ).get()
+        if not isinstance(message, dict) or message.get("createdBy") not in FIREBASE_ADMIN_UIDS:
+            continue
+        item_ref = queue_ref.child(message_id)
+        if not isinstance(item_ref.get(), dict):
+            item_ref.set({
+                "message_id": message_id,
+                "requestedAt": int(time.time() * 1000),
+            })
+
+
 async def _run_admin_message_notification_worker(
     notification_wakeup: asyncio.Event,
+    new_admin_message_ids: asyncio.Queue[str] | None = None,
 ) -> None:
     while True:
         notification_wakeup.clear()
+        if new_admin_message_ids is not None:
+            pending_ids = []
+            while True:
+                try:
+                    pending_ids.append(new_admin_message_ids.get_nowait())
+                except asyncio.QueueEmpty:
+                    break
+            if pending_ids:
+                try:
+                    await asyncio.to_thread(
+                        _queue_new_admin_message_notifications,
+                        pending_ids,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Could not recover admin message notification queue items"
+                    )
+                    for message_id in pending_ids:
+                        new_admin_message_ids.put_nowait(message_id)
         try:
             await asyncio.to_thread(_process_admin_message_notification_queue)
         except Exception:
