@@ -257,12 +257,15 @@ function PendingAccess({ title, detail }: { title: string; detail: string }) {
 
 function SignalDesk({ profile }: { profile: UserProfile }) {
   const { logout, user, isAdmin } = useAuth()
+  const userUid = user?.uid
   const [symbol, setSymbol] = useState('GOLD')
   const [symbolInput, setSymbolInput] = useState('GOLD')
   const [signals, setSignals] = useState<Signal[]>([])
   const [signalFeedError, setSignalFeedError] = useState('')
   const [adminMessages, setAdminMessages] = useState<AdminMessage[]>([])
   const [adminMessagesError, setAdminMessagesError] = useState('')
+  const [readMessageMarker, setReadMessageMarker] = useState<{ uid: string; timestamp: number } | null>(null)
+  const [messageReadError, setMessageReadError] = useState('')
   const [manualTrades, setManualTrades] = useState<ManualTrade[]>([])
   const [manualTradeError, setManualTradeError] = useState('')
   const [candles, setCandles] = useState<Candle[]>([])
@@ -282,6 +285,10 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   const chartInitializedRef = useRef(false)
   const seenSignalIdsRef = useRef<{ symbol: string; ids: Set<string> } | null>(null)
   const subscriptionReminderRef = useRef<string | null>(null)
+  const readMessageTimestampRef = useRef(0)
+  const lastReadAdminMessageAt = readMessageMarker?.uid === userUid
+    ? readMessageMarker.timestamp
+    : null
   const latestSignals = useMemo(() => [...signals].sort((a, b) => b.entry_time - a.entry_time).slice(0, 3), [signals])
   const subscriptionNotice = useMemo(() => {
     if (typeof profile.subscriptionExpiresAt !== 'number') return ''
@@ -315,6 +322,22 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   }, [])
 
   useEffect(() => {
+    if (!profilesDb || !userUid) return
+    readMessageTimestampRef.current = 0
+    return onValue(ref(profilesDb, `adminMessageLastReadAt/${userUid}`), (snapshot) => {
+      const value = snapshot.val()
+      setReadMessageMarker({
+        uid: userUid,
+        timestamp: typeof value === 'number' && Number.isFinite(value) ? value : 0,
+      })
+      setMessageReadError('')
+    }, (reason) => {
+      setReadMessageMarker(null)
+      setMessageReadError(`Could not load message read status: ${reason.message}`)
+    })
+  }, [userUid])
+
+  useEffect(() => {
     if (!subscriptionNotice || !pushEnabled || Notification.permission !== 'granted') return
     const reminderKey = `${profile.uid}-${profile.subscriptionExpiresAt}-${subscriptionNotice}`
     if (subscriptionReminderRef.current === reminderKey) return
@@ -330,6 +353,40 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
     }
   }, [profile.subscriptionExpiresAt, profile.subscriptionPlan, profile.uid, pushEnabled, subscriptionNotice])
   const currentPage = getMemberPage()
+  const unreadMessageCount = lastReadAdminMessageAt === null
+    ? 0
+    : adminMessages.filter((message) => message.createdAt > lastReadAdminMessageAt).length
+
+  useEffect(() => {
+    if (
+      currentPage !== 'messages'
+      || !profilesDb
+      || !userUid
+      || lastReadAdminMessageAt === null
+      || adminMessages.length === 0
+    ) return
+    const newestMessageAt = Math.max(...adminMessages.map((message) => message.createdAt))
+    if (
+      newestMessageAt <= lastReadAdminMessageAt
+      || newestMessageAt <= readMessageTimestampRef.current
+    ) return
+    readMessageTimestampRef.current = newestMessageAt
+    void set(ref(profilesDb, `adminMessageLastReadAt/${userUid}`), newestMessageAt)
+      .then(() => {
+        setReadMessageMarker((current) => ({
+          uid: userUid,
+          timestamp: Math.max(current?.uid === userUid ? current.timestamp : 0, newestMessageAt),
+        }))
+        setMessageReadError('')
+      })
+      .catch((reason: unknown) => {
+        readMessageTimestampRef.current = lastReadAdminMessageAt
+        setMessageReadError(
+          `Could not mark messages as read: ${reason instanceof Error ? reason.message : 'Firebase request failed.'}`,
+        )
+      })
+  }, [adminMessages, currentPage, lastReadAdminMessageAt, userUid])
+
   const renderMemberNav = (className: string) => <nav className={className} aria-label="Member navigation">
     {memberNavItems.map((item) => {
       const Icon = item.icon
@@ -673,7 +730,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   }
 
   return <div className="desk-shell member-site">
-    <header className="desk-topbar member-topbar"><a className="brand" href={appPath()} aria-label="NextGen Signal Desk"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span></a>{renderMemberNav('desktop-member-nav')}<div className="topbar-actions"><span className="connection-label"><i /> LIVE ENGINE</span>{isAdmin && <a className="icon-control" href={appPath('admin.html')} aria-label="Admin management" title="Admin management"><ShieldCheck size={16} /></a>}<button className={`icon-control ${pushEnabled ? 'alerts-enabled' : ''}`} type="button" aria-label={pushEnabled ? 'Turn off browser notifications' : 'Enable browser notifications'} title={pushEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'} onClick={() => void toggleBrowserNotifications()} disabled={pushBusy}><Bell size={16} /></button><a className="icon-control account-settings-control" href={memberPageHref('settings')} aria-label="Account settings" title="Account settings"><UserRound size={17} /></a><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={17} /></button></div></header>
+    <header className="desk-topbar member-topbar"><a className="brand" href={appPath()} aria-label="NextGen Signal Desk"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span></a>{renderMemberNav('desktop-member-nav')}<div className="topbar-actions"><span className="connection-label"><i /> LIVE ENGINE</span>{isAdmin && <a className="icon-control" href={appPath('admin.html')} aria-label="Admin management" title="Admin management"><ShieldCheck size={16} /></a>}<button className={`icon-control notification-bell-control ${pushEnabled ? 'alerts-enabled' : ''}`} type="button" aria-label={`${pushEnabled ? 'Turn off browser notifications' : 'Enable browser notifications'}${unreadMessageCount ? `; ${unreadMessageCount} unread messages` : ''}`} title={unreadMessageCount ? `${unreadMessageCount} unread messages` : pushEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'} onClick={() => void toggleBrowserNotifications()} disabled={pushBusy}><Bell size={16} />{unreadMessageCount > 0 && <span className="notification-unread-badge" aria-hidden="true">{unreadMessageCount > 9 ? '9+' : unreadMessageCount}</span>}</button><a className="icon-control account-settings-control" href={memberPageHref('settings')} aria-label="Account settings" title="Account settings"><UserRound size={17} /></a><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={17} /></button></div></header>
     {subscriptionNotice && <div className="subscription-expiry-notice" role="alert">{subscriptionNotice}</div>}
     {pushMessage && <div className="notification-preference" role="status">{pushMessage}<button type="button" aria-label="Dismiss notification message" onClick={() => setPushMessage('')}><X size={14} /></button></div>}
     <main className="desk-content">
@@ -693,6 +750,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
       </section>}
       {currentPage === 'messages' && <section className="member-section messages-section" aria-label="Messages from the administrator">
         <div className="section-heading"><div><span className="eyebrow">ADMIN UPDATES</span><h2>Messages</h2></div><span className="section-caption">Enable browser notifications with the bell icon for alerts.</span></div>
+        {messageReadError && <div className="empty-feed" role="alert"><CircleAlert size={18} /><span>{messageReadError}</span></div>}
         {adminMessagesError
           ? <div className="empty-feed" role="alert"><CircleAlert size={18} /><strong>Messages unavailable</strong><span>{adminMessagesError}</span></div>
           : adminMessages.length

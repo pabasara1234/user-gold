@@ -8,6 +8,61 @@ import { adminProfilesDb, adminUids, firebaseReady, signalSymbolKey } from './fi
 import { apiUrl, appPath } from './deployment'
 
 const SYMBOL_PATTERN = /^[A-Z0-9._#-]{2,20}$/
+const QUICK_ADMIN_MESSAGES = [
+  {
+    title: 'BUY trend warning',
+    messages: {
+      si: 'දැන් BUY trade එක අවදානම්; trend එක SELL පැත්තටයි.',
+      en: 'BUY trades are risky right now; the trend favors SELL.',
+      ta: 'இப்போது BUY trade ஆபத்தானது; trend SELL பக்கம் உள்ளது.',
+    },
+  },
+  {
+    title: 'SELL trend warning',
+    messages: {
+      si: 'දැන් SELL trade එක අවදානම්; trend එක BUY පැත්තටයි.',
+      en: 'SELL trades are risky right now; the trend favors BUY.',
+      ta: 'இப்போது SELL trade ஆபத்தானது; trend BUY பக்கம் உள்ளது.',
+    },
+  },
+  {
+    title: 'Hold trade',
+    messages: {
+      si: 'Trade එක hold කරගෙන confirmation එක ලැබෙනතුරු ඉන්න.',
+      en: 'Hold the trade and wait for confirmation.',
+      ta: 'Trade-ஐ hold செய்து confirmation கிடைக்கும் வரை காத்திருக்கவும்.',
+    },
+  },
+  {
+    title: 'Move stop to break-even',
+    messages: {
+      si: 'Stop loss එක break-even මට්ටමට ගෙනයන්න.',
+      en: 'Move your stop loss to break-even.',
+      ta: 'Stop loss-ஐ break-even நிலைக்கு மாற்றுங்கள்.',
+    },
+  },
+  {
+    title: 'Fake setup warning',
+    messages: {
+      si: 'මේ setup එක fake විය හැකියි; trade එකට ඇතුළු නොවන්න.',
+      en: 'This setup may be fake; do not enter the trade.',
+      ta: 'இந்த setup போலியானதாக இருக்கலாம்; trade-இல் நுழைய வேண்டாம்.',
+    },
+  },
+  {
+    title: 'Risk warning',
+    messages: {
+      si: 'Trade එක අවදානම්; පරෙස්සමින් trade කරන්න.',
+      en: 'This trade is risky; trade with caution.',
+      ta: 'இந்த trade ஆபத்தானது; கவனமாக trade செய்யுங்கள்.',
+    },
+  },
+] as const
+const QUICK_MESSAGE_LANGUAGES = [
+  { id: 'si', label: 'සිංහල', shortLabel: 'සිං' },
+  { id: 'en', label: 'English', shortLabel: 'EN' },
+  { id: 'ta', label: 'தமிழ்', shortLabel: 'தமிழ்' },
+] as const
 type ManagedUser = UserProfile & { reviewedAt?: number }
 type EngineSignal = { direction: 'buy' | 'sell'; entry_time: number; entry: number; stop: number; [key: string]: unknown }
 type RelayStatus = { running: boolean; updatedAt: number; signalCount: number; lastError?: string }
@@ -311,9 +366,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     })
   }, [])
 
-  async function publishAdminMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const text = messageDraft.trim()
+  async function publishAdminMessageText(text: string, clearDraft: boolean) {
     if (!adminProfilesDb || !user) {
       setMessageError('Firebase or administrator access is unavailable.')
       return
@@ -336,13 +389,18 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
           requestedAt: timestamp,
         },
       })
-      setMessageDraft('')
+      if (clearDraft) setMessageDraft('')
       setMessageNotice('Message published; browser notifications are queued. Keep the MT5 API running.')
     } catch (reason) {
       setMessageError(reason instanceof Error ? reason.message : 'Could not publish the message.')
     } finally {
       setMessageBusy(false)
     }
+  }
+
+  async function publishAdminMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await publishAdminMessageText(messageDraft.trim(), true)
   }
 
   async function deleteAdminMessage(message: AdminMessage) {
@@ -668,6 +726,20 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
       </section>
       <section className="admin-panel admin-messages-panel">
         <div className="admin-panel-heading"><div><span className="eyebrow">MEMBER WEBSITE</span><h2>Admin messages</h2></div><span className="manual-badge">ADMIN ONLY</span></div>
+        <div className="quick-admin-messages">
+          <div className="quick-admin-messages-heading"><strong>Quick send</strong><span>Choose a language to send instantly</span></div>
+          {QUICK_ADMIN_MESSAGES.map((template) => <div className="quick-admin-message-row" key={template.title}>
+            <strong>{template.title}</strong>
+            <div className="quick-admin-message-actions">{QUICK_MESSAGE_LANGUAGES.map((language) => <button
+              type="button"
+              key={language.id}
+              title={template.messages[language.id]}
+              aria-label={`Send ${template.title} in ${language.label}`}
+              disabled={messageBusy}
+              onClick={() => void publishAdminMessageText(template.messages[language.id], false)}
+            >{language.shortLabel}</button>)}</div>
+          </div>)}
+        </div>
         <form className="admin-message-form" onSubmit={(event) => void publishAdminMessage(event)}>
           <label htmlFor="admin-message-draft">MESSAGE FOR MEMBERS</label>
           <textarea id="admin-message-draft" value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} maxLength={1000} rows={4} placeholder="Write an announcement for members…" required />
