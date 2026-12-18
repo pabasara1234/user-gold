@@ -330,7 +330,15 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
       if (!messageRef.key) throw new Error('Could not create a message ID.')
       await set(messageRef, { text, createdAt: Date.now(), createdBy: user.uid })
       setMessageDraft('')
-      setMessageNotice('Message published to the member website.')
+      try {
+        await set(ref(adminProfilesDb, `adminMessageNotificationQueue/${messageRef.key}`), {
+          message_id: messageRef.key,
+          requestedAt: Date.now(),
+        })
+        setMessageNotice('Message published; browser notifications are queued. Keep the MT5 API running.')
+      } catch (reason) {
+        setMessageError(`Message was published, but its browser notification could not be queued: ${reason instanceof Error ? reason.message : 'Firebase request failed.'}`)
+      }
     } catch (reason) {
       setMessageError(reason instanceof Error ? reason.message : 'Could not publish the message.')
     } finally {
@@ -345,7 +353,10 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
     setMessageError('')
     setMessageNotice('')
     try {
-      await remove(ref(adminProfilesDb, `adminMessages/${message.id}`))
+      await update(ref(adminProfilesDb), {
+        [`adminMessages/${message.id}`]: null,
+        [`adminMessageNotificationQueue/${message.id}`]: null,
+      })
       setMessageNotice('Message deleted from Firebase and the member website.')
     } catch (reason) {
       setMessageError(reason instanceof Error ? reason.message : 'Could not delete the message.')
@@ -660,7 +671,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
         <form className="admin-message-form" onSubmit={(event) => void publishAdminMessage(event)}>
           <label htmlFor="admin-message-draft">MESSAGE FOR MEMBERS</label>
           <textarea id="admin-message-draft" value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} maxLength={1000} rows={4} placeholder="Write an announcement for members…" required />
-          <div className="admin-message-form-footer"><small>{messageDraft.length}/1000 · Members can read messages but cannot reply.</small><button className="relay-button" type="submit" disabled={messageBusy || !messageDraft.trim()}>{messageBusy ? 'Publishing…' : 'Publish message'}</button></div>
+          <div className="admin-message-form-footer"><small>{messageDraft.length}/1000 · Members must enable browser notifications to receive alerts.</small><button className="relay-button" type="submit" disabled={messageBusy || !messageDraft.trim()}>{messageBusy ? 'Publishing…' : 'Publish message'}</button></div>
         </form>
         {messageError && <div className="admin-error" role="alert">{messageError}</div>}
         {messageNotice && <div className="admin-success" role="status">{messageNotice}</div>}

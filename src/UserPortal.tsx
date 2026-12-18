@@ -692,7 +692,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
         <div className="session-section"><div className="section-heading"><div><span className="eyebrow">LAST 30 DAYS · 1R TARGET</span><h2>Session performance</h2></div><span className="section-caption">Historical backtest · not a forecast</span></div><div className="session-grid">{['Asian', 'London', 'New York', 'IB'].map((session) => <SessionCard key={session} session={session} item={sessions.find((result) => result.target_r === 1 && result.session === session)} />)}</div></div>
       </section>}
       {currentPage === 'messages' && <section className="member-section messages-section" aria-label="Messages from the administrator">
-        <div className="section-heading"><div><span className="eyebrow">ADMIN UPDATES</span><h2>Messages</h2></div><span className="section-caption">Read-only messages from the administrator</span></div>
+        <div className="section-heading"><div><span className="eyebrow">ADMIN UPDATES</span><h2>Messages</h2></div><span className="section-caption">Enable browser notifications with the bell icon for alerts.</span></div>
         {adminMessagesError
           ? <div className="empty-feed" role="alert"><CircleAlert size={18} /><strong>Messages unavailable</strong><span>{adminMessagesError}</span></div>
           : adminMessages.length

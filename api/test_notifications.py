@@ -251,6 +251,30 @@ class SignalNotificationDeliveryTests(unittest.TestCase):
         self.assertIn("TP 2010.00", payload["body"])
         self.assertTrue(payload["tag"].startswith("manual-"))
 
+    def test_admin_message_push_links_to_messages_and_contains_the_announcement(self):
+        environment = {
+            "WEB_PUSH_VAPID_PRIVATE_KEY_FILE": "C:\\keys\\vapid.pem",
+            "WEB_PUSH_VAPID_SUBJECT": "mailto:notifications@example.com",
+        }
+        with patch.dict(os.environ, environment, clear=True), patch(
+            "main.Path.is_file", return_value=True
+        ), patch("main._validate_push_endpoint"), patch("main.webpush") as send_push:
+            main._send_web_push(
+                {"endpoint": "https://push.example.com/"},
+                "GOLD",
+                {
+                    "source": "admin_message",
+                    "message_id": "-message-id",
+                    "text": "The market update is ready.",
+                },
+            )
+
+        payload = json.loads(send_push.call_args.kwargs["data"])
+        self.assertEqual(payload["title"], "NextGen Gold · Admin message")
+        self.assertEqual(payload["body"], "The market update is ready.")
+        self.assertEqual(payload["url"], "?page=messages")
+        self.assertEqual(payload["tag"], "admin-message--message-id")
+
     def test_https_vapid_contact_urls_with_paths_sign_and_send(self):
         subject = "https://signals.example.com/contact"
         vapid_key = main.Vapid()
@@ -471,6 +495,71 @@ class ManualTradeNotificationTests(unittest.TestCase):
                 )
 
         self.assertEqual(error.exception.status_code, 404)
+
+
+class AdminMessageNotificationTests(unittest.TestCase):
+    def test_message_notification_dispatch_is_push_only_and_deduplicated(self):
+        message_id = "-message-id"
+        message_ref = MagicMock()
+        message_ref.get.return_value = {
+            "text": "The market update is ready.",
+            "createdBy": "admin",
+        }
+        dispatch_ref = MagicMock()
+        dispatch_ref.get.side_effect = [
+            None,
+            {
+                "emailRecipients": [],
+                "emailSent": {},
+                "pushRecipients": {"member": ["browser"]},
+                "pushSent": {"member": {"browser": True}},
+            },
+        ]
+        references = {
+            f"adminMessages/{message_id}": message_ref,
+            f"adminMessageNotificationDispatch/ADMIN_MESSAGES/{message_id}": dispatch_ref,
+        }
+        dispatch = {
+            "emailRecipients": ["must-not-receive-email"],
+            "emailSent": {},
+            "pushRecipients": {"member": ["browser"]},
+            "pushSent": {},
+        }
+
+        with patch("main.FIREBASE_ADMIN_UIDS", {"admin"}), patch(
+            "main.firebase_db.reference",
+            side_effect=lambda path, app=None: references[path],
+        ), patch("main._new_notification_dispatch", return_value=dispatch), patch(
+            "main._dispatch_signal_notifications"
+        ) as send_notifications:
+            completed = main._dispatch_admin_message_notification(object(), message_id)
+
+        self.assertTrue(completed)
+        self.assertEqual(dispatch["emailRecipients"], [])
+        send_notifications.assert_called_once()
+        self.assertEqual(
+            send_notifications.call_args.args[4],
+            {
+                "source": "admin_message",
+                "message_id": message_id,
+                "text": "The market update is ready.",
+            },
+        )
+        self.assertEqual(
+            send_notifications.call_args.kwargs["dispatch_collection"],
+            "adminMessageNotificationDispatch",
+        )
+
+    def test_message_notification_ignores_messages_not_created_by_an_admin(self):
+        message_ref = MagicMock()
+        message_ref.get.return_value = {"text": "Hello", "createdBy": "member"}
+        with patch("main.FIREBASE_ADMIN_UIDS", {"admin"}), patch(
+            "main.firebase_db.reference", return_value=message_ref
+        ) as reference:
+            completed = main._dispatch_admin_message_notification(object(), "message-id")
+
+        self.assertTrue(completed)
+        self.assertEqual(reference.call_count, 1)
 
 
 class SignalSymbolKeyTests(unittest.TestCase):

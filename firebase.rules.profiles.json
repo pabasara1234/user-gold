@@ -64,6 +64,16 @@
         "$other": { ".validate": false }
       }
     },
+    "adminMessageNotificationQueue": {
+      ".read": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
+      ".write": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
+      "$messageId": {
+        ".validate": "newData.hasChildren(['message_id', 'requestedAt']) && newData.child('message_id').val() === $messageId",
+        "message_id": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/)" },
+        "requestedAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
+        "$other": { ".validate": false }
+      }
+    },
     "manualSignals": {
       "$symbol": {
         ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (root.child('users').child(auth.uid).child('status').val() === 'approved' && (!root.child('users').child(auth.uid).child('subscriptionExpiresAt').exists() || root.child('users').child(auth.uid).child('subscriptionPlan').val() === 'unlimited' || root.child('users').child(auth.uid).child('subscriptionExpiresAt').val() > now)))",

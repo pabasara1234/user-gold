@@ -1,3 +1,4 @@
+import asyncio
 import datetime as dt
 import hashlib
 import ipaddress
@@ -9,6 +10,7 @@ import smtplib
 import socket
 import ssl
 import sys
+from contextlib import asynccontextmanager
 from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -81,6 +83,10 @@ class ManualTradeNotificationRequest(BaseModel):
     trade_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class AdminMessageNotificationRequest(BaseModel):
+    message_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class MarketPublishRequest(BaseModel):
     symbol: str = Field(min_length=2, max_length=20)
 
@@ -95,7 +101,20 @@ class PushSubscriptionRequest(BaseModel):
     keys: PushSubscriptionKeys
 
 
-app = FastAPI(title="MyView MT5 Market Data", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    worker = asyncio.create_task(_run_admin_message_notification_worker())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        try:
+            await worker
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="MyView MT5 Market Data", version="1.0.0", lifespan=lifespan)
 FRONTEND_DIST = (
     Path(sys._MEIPASS) / "dist"
     if getattr(sys, "frozen", False)
@@ -475,23 +494,32 @@ def _send_web_push(subscription: dict, symbol: str, signal: dict) -> None:
         # py-vapid rejects HTTPS contact URLs with paths despite allowing HTTPS subjects.
         vapid_private_key.conf["no-strict"] = True
 
-    is_manual_trade = signal.get("source") == "manual"
-    body = [
-        str(signal.get("setup") or "Sweep + BOS"),
-        f"Entry {float(signal['entry']):.2f}",
-        f"SL {float(signal['stop']):.2f}",
-    ]
-    if is_manual_trade and isinstance(signal.get("target"), (int, float)):
-        body.append(f"TP {float(signal['target']):.2f}")
-    payload = {
-        "title": (
-            f"NextGen Gold · {'Manual ' if is_manual_trade else ''}"
-            f"{str(signal['direction']).upper()} {symbol}"
-        ),
-        "body": " · ".join(body),
-        "url": "/user-gold/",
-        "tag": f"{'manual' if is_manual_trade else 'signal'}-{int(signal['entry_time'])}-{signal['direction']}",
-    }
+    if signal.get("source") == "admin_message":
+        message = str(signal["text"])
+        payload = {
+            "title": "NextGen Gold · Admin message",
+            "body": message[:300] + ("…" if len(message) > 300 else ""),
+            "url": "?page=messages",
+            "tag": f"admin-message-{signal['message_id']}",
+        }
+    else:
+        is_manual_trade = signal.get("source") == "manual"
+        body = [
+            str(signal.get("setup") or "Sweep + BOS"),
+            f"Entry {float(signal['entry']):.2f}",
+            f"SL {float(signal['stop']):.2f}",
+        ]
+        if is_manual_trade and isinstance(signal.get("target"), (int, float)):
+            body.append(f"TP {float(signal['target']):.2f}")
+        payload = {
+            "title": (
+                f"NextGen Gold · {'Manual ' if is_manual_trade else ''}"
+                f"{str(signal['direction']).upper()} {symbol}"
+            ),
+            "body": " · ".join(body),
+            "url": "?page=home",
+            "tag": f"{'manual' if is_manual_trade else 'signal'}-{int(signal['entry_time'])}-{signal['direction']}",
+        }
     webpush(
         subscription_info=subscription,
         data=json.dumps(payload),
@@ -682,6 +710,91 @@ def _has_pending_notification(dispatch: dict) -> bool:
             ):
                 return True
     return False
+
+
+def _dispatch_admin_message_notification(signal_app: object, message_id: str) -> bool:
+    message = firebase_db.reference(
+        f"adminMessages/{message_id}", app=signal_app
+    ).get()
+    if not isinstance(message, dict):
+        return True
+
+    text = message.get("text")
+    if (
+        not isinstance(text, str)
+        or not text.strip()
+        or len(text) > 1000
+        or message.get("createdBy") not in FIREBASE_ADMIN_UIDS
+    ):
+        logger.warning("Skipping invalid admin message notification %s", message_id)
+        return True
+
+    dispatch_collection = "adminMessageNotificationDispatch"
+    dispatch_ref = firebase_db.reference(
+        f"{dispatch_collection}/ADMIN_MESSAGES/{message_id}",
+        app=signal_app,
+    )
+    dispatch = dispatch_ref.get()
+    if not isinstance(dispatch, dict):
+        dispatch = _new_notification_dispatch(
+            signal_app, int(dt.datetime.now(dt.timezone.utc).timestamp())
+        )
+        dispatch["emailRecipients"] = []
+        dispatch["emailSent"] = {}
+        dispatch_ref.set(dispatch)
+
+    if _has_pending_notification(dispatch):
+        _dispatch_signal_notifications(
+            signal_app,
+            "GOLD",
+            "ADMIN_MESSAGES",
+            message_id,
+            {
+                "source": "admin_message",
+                "message_id": message_id,
+                "text": text.strip(),
+            },
+            dispatch,
+            dispatch_collection=dispatch_collection,
+        )
+
+    latest_dispatch = dispatch_ref.get()
+    return not isinstance(latest_dispatch, dict) or not _has_pending_notification(latest_dispatch)
+
+
+def _process_admin_message_notification_queue() -> None:
+    if not FIREBASE_PROJECT_ID or not FIREBASE_PROFILES_DATABASE_URL:
+        return
+    signal_app = get_signals_firebase_app()
+    if signal_app is None:
+        return
+    queue_ref = firebase_db.reference("adminMessageNotificationQueue", app=signal_app)
+    queue = queue_ref.get()
+    if not isinstance(queue, dict):
+        return
+
+    for message_id, request in queue.items():
+        if (
+            not isinstance(message_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message_id)
+            or not isinstance(request, dict)
+            or request.get("message_id") != message_id
+            or not isinstance(request.get("requestedAt"), (int, float))
+        ):
+            logger.warning("Removing invalid admin message notification queue item %s", message_id)
+            queue_ref.child(str(message_id)).delete()
+            continue
+        if _dispatch_admin_message_notification(signal_app, message_id):
+            queue_ref.child(message_id).delete()
+
+
+async def _run_admin_message_notification_worker() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(_process_admin_message_notification_queue)
+        except Exception:
+            logger.exception("Could not process the admin message notification queue")
+        await asyncio.sleep(5)
 
 
 def require_notification_access(request: Request) -> str:

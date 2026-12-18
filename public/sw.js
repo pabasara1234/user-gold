@@ -37,27 +37,33 @@ self.addEventListener('push', (event) => {
     }
   }
   const title = typeof payload.title === 'string' ? payload.title : 'NextGen Gold signal'
+  const url = typeof payload.url === 'string' ? payload.url : '?page=home'
   const options = {
     body: typeof payload.body === 'string' ? payload.body : 'A new market signal is available.',
     icon: `${APP_BASE}nextgen-gold-app.png`,
     badge: `${APP_BASE}nextgen-gold-app.png`,
     tag: typeof payload.tag === 'string' ? payload.tag : 'nextgen-gold-signal',
-    data: { url: APP_BASE },
+    data: { url },
   }
   event.waitUntil(self.registration.showNotification(title, options))
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  const appBaseUrl = new URL(APP_BASE, self.location.origin)
+  const notificationUrl = new URL(event.notification.data?.url ?? '?page=home', appBaseUrl)
+  if (notificationUrl.origin !== self.location.origin || !notificationUrl.pathname.startsWith(APP_BASE)) {
+    notificationUrl.href = appBaseUrl.href
+  }
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       const existing = clients.find((client) => new URL(client.url).origin === self.location.origin)
       if (existing) {
-        const target = new URL(APP_BASE, self.location.origin).href
+        const target = notificationUrl.href
         const navigation = existing.url === target ? Promise.resolve(existing) : existing.navigate(target)
         return navigation.then((client) => client?.focus())
       }
-      return self.clients.openWindow(APP_BASE)
+      return self.clients.openWindow(notificationUrl.href)
     }),
   )
 })
