@@ -593,7 +593,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   }, [symbol, user])
 
   useEffect(() => {
-    if (!chartNode.current) return
+    if (currentPage !== 'home' || !chartNode.current) return
     const chart = createChart(chartNode.current, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: '#ffffff' }, textColor: '#52644d', fontFamily: 'DM Mono, monospace', fontSize: 10 },
@@ -618,7 +618,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
       chartInitializedRef.current = false
       chart.remove()
     }
-  }, [])
+  }, [currentPage])
 
   useEffect(() => {
     const series = candleSeriesRef.current
@@ -640,7 +640,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
       }
     }
     renderedCandlesRef.current = candles
-  }, [candles])
+  }, [candles, currentPage])
 
   useEffect(() => {
     const series = candleSeriesRef.current
@@ -657,7 +657,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
     }).sort((left, right) => left.time - right.time)
     if (markersRef.current) markersRef.current.setMarkers(markers)
     else markersRef.current = createSeriesMarkers(series, markers)
-  }, [candles, signals])
+  }, [candles, currentPage, signals])
 
   function chooseSymbol(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
