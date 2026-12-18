@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import os
@@ -560,6 +561,38 @@ class AdminMessageNotificationTests(unittest.TestCase):
 
         self.assertTrue(completed)
         self.assertEqual(reference.call_count, 1)
+
+
+class AdminMessageNotificationWorkerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_queue_update_wakes_worker_without_waiting_for_poll_fallback(self):
+        notification_wakeup = asyncio.Event()
+        processed_twice = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        process_count = 0
+
+        def process_queue():
+            nonlocal process_count
+            process_count += 1
+            if process_count == 1:
+                loop.call_soon_threadsafe(notification_wakeup.set)
+            elif process_count == 2:
+                loop.call_soon_threadsafe(processed_twice.set)
+
+        with patch(
+            "main._process_admin_message_notification_queue",
+            side_effect=process_queue,
+        ):
+            worker = asyncio.create_task(
+                main._run_admin_message_notification_worker(notification_wakeup)
+            )
+            try:
+                await asyncio.wait_for(processed_twice.wait(), timeout=1)
+            finally:
+                worker.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await worker
+
+        self.assertEqual(process_count, 2)
 
 
 class SignalSymbolKeyTests(unittest.TestCase):

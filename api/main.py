@@ -103,10 +103,36 @@ class PushSubscriptionRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    worker = asyncio.create_task(_run_admin_message_notification_worker())
+    notification_wakeup = asyncio.Event()
+    notification_listener = None
+    if FIREBASE_PROJECT_ID and FIREBASE_PROFILES_DATABASE_URL:
+        try:
+            signal_app = get_signals_firebase_app()
+            queue_ref = firebase_db.reference(
+                "adminMessageNotificationQueue", app=signal_app
+            )
+            loop = asyncio.get_running_loop()
+            notification_listener = await asyncio.to_thread(
+                queue_ref.listen,
+                lambda _event: loop.call_soon_threadsafe(notification_wakeup.set),
+            )
+            logger.info("Started realtime admin message notification listener")
+        except Exception:
+            logger.exception(
+                "Could not start realtime admin message notification listener; "
+                "using the polling fallback"
+            )
+    worker = asyncio.create_task(
+        _run_admin_message_notification_worker(notification_wakeup)
+    )
     try:
         yield
     finally:
+        if notification_listener is not None:
+            try:
+                await asyncio.to_thread(notification_listener.close)
+            except Exception:
+                logger.exception("Could not close the admin message notification listener")
         worker.cancel()
         try:
             await worker
@@ -788,13 +814,19 @@ def _process_admin_message_notification_queue() -> None:
             queue_ref.child(message_id).delete()
 
 
-async def _run_admin_message_notification_worker() -> None:
+async def _run_admin_message_notification_worker(
+    notification_wakeup: asyncio.Event,
+) -> None:
     while True:
+        notification_wakeup.clear()
         try:
             await asyncio.to_thread(_process_admin_message_notification_queue)
         except Exception:
             logger.exception("Could not process the admin message notification queue")
-        await asyncio.sleep(5)
+        try:
+            await asyncio.wait_for(notification_wakeup.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            pass
 
 
 def require_notification_access(request: Request) -> str:
