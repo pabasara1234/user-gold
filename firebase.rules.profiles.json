@@ -53,6 +53,17 @@
         ".write": false
       }
     },
+    "adminMessages": {
+      ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (root.child('users').child(auth.uid).child('status').val() === 'approved' && (!root.child('users').child(auth.uid).child('subscriptionExpiresAt').exists() || root.child('users').child(auth.uid).child('subscriptionPlan').val() === 'unlimited' || root.child('users').child(auth.uid).child('subscriptionExpiresAt').val() > now)))",
+      "$messageId": {
+        ".write": "auth != null && auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12'",
+        ".validate": "newData.hasChildren(['text', 'createdAt', 'createdBy'])",
+        "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000" },
+        "createdAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
+        "createdBy": { ".validate": "newData.isString() && newData.val() === auth.uid" },
+        "$other": { ".validate": false }
+      }
+    },
     "manualSignals": {
       "$symbol": {
         ".read": "auth != null && (auth.uid === 'LmimXySoBHbywGG91I4ozMECPy12' || (root.child('users').child(auth.uid).child('status').val() === 'approved' && (!root.child('users').child(auth.uid).child('subscriptionExpiresAt').exists() || root.child('users').child(auth.uid).child('subscriptionPlan').val() === 'unlimited' || root.child('users').child(auth.uid).child('subscriptionExpiresAt').val() > now)))",

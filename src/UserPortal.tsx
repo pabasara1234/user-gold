@@ -12,9 +12,10 @@ import {
   TickMarkType,
 } from 'lightweight-charts'
 import { get, onValue, ref, remove, set } from 'firebase/database'
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, CircleAlert, CreditCard, House, Info, LogOut, LockKeyhole, RefreshCw, Settings, ShieldCheck, Star, UserRound, X } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, CircleAlert, CreditCard, House, Info, LogOut, LockKeyhole, MessageCircle, RefreshCw, Settings, ShieldCheck, Star, UserRound, X } from 'lucide-react'
 import { AuthProvider } from './auth'
 import { useAuth, type UserProfile } from './auth-context'
+import { isAdminMessage, type AdminMessage } from './admin-messages'
 import { firebaseReady, profilesDb, signalSymbolKey } from './firebase'
 import { apiUrl, appPath } from './deployment'
 
@@ -39,6 +40,7 @@ type SessionSummary = { target_r: number; session: string; summary: { wins: numb
 const memberNavItems = [
   { id: 'home', label: 'Home', icon: House },
   { id: 'analysis', label: 'Analysis', icon: ChartNoAxesCombined },
+  { id: 'messages', label: 'Messages', icon: MessageCircle },
   { id: 'guide', label: 'Guide', icon: BookOpen },
   { id: 'plans', label: 'Plans', icon: CreditCard },
   { id: 'about', label: 'About', icon: Info },
@@ -58,6 +60,7 @@ function memberPageHref(page: MemberPage) {
 const memberPageTitles: Record<MemberPage, { title: string; description: string }> = {
   home: { title: 'Market overview', description: 'Your live chart and confirmed signals.' },
   analysis: { title: 'Trade analysis', description: 'Review strategy levels and historical session performance.' },
+  messages: { title: 'Messages', description: 'Read announcements from the administrator.' },
   guide: { title: 'Signal guide', description: 'Learn how to read the signal desk.' },
   plans: { title: 'Membership plans', description: 'Review available member access plans.' },
   about: { title: 'About NextGen Gold', description: 'Learn about the app and the team behind it.' },
@@ -258,6 +261,8 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   const [symbolInput, setSymbolInput] = useState('GOLD')
   const [signals, setSignals] = useState<Signal[]>([])
   const [signalFeedError, setSignalFeedError] = useState('')
+  const [adminMessages, setAdminMessages] = useState<AdminMessage[]>([])
+  const [adminMessagesError, setAdminMessagesError] = useState('')
   const [manualTrades, setManualTrades] = useState<ManualTrade[]>([])
   const [manualTradeError, setManualTradeError] = useState('')
   const [candles, setCandles] = useState<Candle[]>([])
@@ -290,6 +295,24 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
     }
     return ''
   }, [profile.subscriptionExpiresAt, profile.subscriptionPlan])
+
+  useEffect(() => {
+    if (!profilesDb) return
+    return onValue(ref(profilesDb, 'adminMessages'), (snapshot) => {
+      const value = snapshot.val() as Record<string, unknown> | null
+      const messages = value
+        ? Object.entries(value)
+          .filter((entry): entry is [string, Omit<AdminMessage, 'id'>] => isAdminMessage(entry[0], entry[1]))
+          .map(([id, message]) => ({ id, ...message }))
+          .sort((left, right) => right.createdAt - left.createdAt)
+        : []
+      setAdminMessages(messages)
+      setAdminMessagesError('')
+    }, (reason) => {
+      setAdminMessages([])
+      setAdminMessagesError(`Could not read admin messages from Firebase: ${reason.message}`)
+    })
+  }, [])
 
   useEffect(() => {
     if (!subscriptionNotice || !pushEnabled || Notification.permission !== 'granted') return
@@ -667,6 +690,17 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
         {latestSignals[0] && <TradeAnalysis signal={latestSignals[0]} />}
         <ManualTradesPanel trades={manualTrades} error={manualTradeError} symbol={symbol} />
         <div className="session-section"><div className="section-heading"><div><span className="eyebrow">LAST 30 DAYS · 1R TARGET</span><h2>Session performance</h2></div><span className="section-caption">Historical backtest · not a forecast</span></div><div className="session-grid">{['Asian', 'London', 'New York', 'IB'].map((session) => <SessionCard key={session} session={session} item={sessions.find((result) => result.target_r === 1 && result.session === session)} />)}</div></div>
+      </section>}
+      {currentPage === 'messages' && <section className="member-section messages-section" aria-label="Messages from the administrator">
+        <div className="section-heading"><div><span className="eyebrow">ADMIN UPDATES</span><h2>Messages</h2></div><span className="section-caption">Read-only messages from the administrator</span></div>
+        {adminMessagesError
+          ? <div className="empty-feed" role="alert"><CircleAlert size={18} /><strong>Messages unavailable</strong><span>{adminMessagesError}</span></div>
+          : adminMessages.length
+            ? <div className="member-message-list" aria-live="polite">{adminMessages.map((message) => <article className="member-message-card" key={message.id}>
+              <time dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleString()}</time>
+              <p>{message.text}</p>
+            </article>)}</div>
+            : <div className="messages-empty"><MessageCircle size={20} /><strong>No messages yet</strong><span>Messages from the administrator will appear here.</span></div>}
       </section>}
       {currentPage === 'guide' && <section className="member-section guide-section">
         <div className="section-heading"><div><span className="eyebrow">QUICK START</span><h2>How to read a signal</h2></div><span className="section-caption">A simple guide for the signal desk</span></div>

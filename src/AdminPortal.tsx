@@ -3,6 +3,7 @@ import { get, onValue, push, ref, remove, set, update, serverTimestamp } from 'f
 import { CircleAlert, LogOut, Radio, RefreshCw, ShieldCheck, Trash2, UserCheck, UserX } from 'lucide-react'
 import { AuthProvider } from './auth'
 import { useAuth, type UserProfile } from './auth-context'
+import { isAdminMessage, type AdminMessage } from './admin-messages'
 import { adminProfilesDb, adminUids, firebaseReady, signalSymbolKey } from './firebase'
 import { apiUrl, appPath } from './deployment'
 
@@ -122,6 +123,12 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   const [manualNotice, setManualNotice] = useState('')
   const [manualQueueNotice, setManualQueueNotice] = useState('')
   const [removingTradeId, setRemovingTradeId] = useState('')
+  const [adminMessages, setAdminMessages] = useState<AdminMessage[]>([])
+  const [messageDraft, setMessageDraft] = useState('')
+  const [messageBusy, setMessageBusy] = useState(false)
+  const [messageError, setMessageError] = useState('')
+  const [messageNotice, setMessageNotice] = useState('')
+  const [deletingMessageId, setDeletingMessageId] = useState('')
   const [now, setNow] = useState(0)
   const relaySignalCount = useRef(0)
   const canRunRelay = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
@@ -285,6 +292,67 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
       setManualError('Could not read manual trades. Check Firebase database rules.')
     })
   }, [manualSymbol, validManualSymbol])
+
+  useEffect(() => {
+    if (!adminProfilesDb) return
+    return onValue(ref(adminProfilesDb, 'adminMessages'), (snapshot) => {
+      const value = snapshot.val() as Record<string, unknown> | null
+      const messages = value
+        ? Object.entries(value)
+          .filter((entry): entry is [string, Omit<AdminMessage, 'id'>] => isAdminMessage(entry[0], entry[1]))
+          .map(([id, message]) => ({ id, ...message }))
+          .sort((left, right) => right.createdAt - left.createdAt)
+        : []
+      setAdminMessages(messages)
+      setMessageError('')
+    }, () => {
+      setAdminMessages([])
+      setMessageError('Could not read admin messages. Check Firebase database rules.')
+    })
+  }, [])
+
+  async function publishAdminMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const text = messageDraft.trim()
+    if (!adminProfilesDb || !user) {
+      setMessageError('Firebase or administrator access is unavailable.')
+      return
+    }
+    if (!text) {
+      setMessageError('Enter a message before publishing.')
+      return
+    }
+    setMessageBusy(true)
+    setMessageError('')
+    setMessageNotice('')
+    try {
+      const messageRef = push(ref(adminProfilesDb, 'adminMessages'))
+      if (!messageRef.key) throw new Error('Could not create a message ID.')
+      await set(messageRef, { text, createdAt: Date.now(), createdBy: user.uid })
+      setMessageDraft('')
+      setMessageNotice('Message published to the member website.')
+    } catch (reason) {
+      setMessageError(reason instanceof Error ? reason.message : 'Could not publish the message.')
+    } finally {
+      setMessageBusy(false)
+    }
+  }
+
+  async function deleteAdminMessage(message: AdminMessage) {
+    if (!adminProfilesDb) return
+    if (!window.confirm('Delete this message from Firebase and the member website? This cannot be undone.')) return
+    setDeletingMessageId(message.id)
+    setMessageError('')
+    setMessageNotice('')
+    try {
+      await remove(ref(adminProfilesDb, `adminMessages/${message.id}`))
+      setMessageNotice('Message deleted from Firebase and the member website.')
+    } catch (reason) {
+      setMessageError(reason instanceof Error ? reason.message : 'Could not delete the message.')
+    } finally {
+      setDeletingMessageId('')
+    }
+  }
 
   async function publishManualTrade(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -585,6 +653,25 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
             <ManualLevels trade={trade} />
             <button type="button" className="manual-remove-button" disabled={removingTradeId === trade.id} onClick={() => void removeManualTrade(trade)}>{removingTradeId === trade.id ? 'Removing…' : 'Remove'}</button>
           </div>) : <div className="list-empty">No manual trades for this symbol.</div>}
+        </div>
+      </section>
+      <section className="admin-panel admin-messages-panel">
+        <div className="admin-panel-heading"><div><span className="eyebrow">MEMBER WEBSITE</span><h2>Admin messages</h2></div><span className="manual-badge">ADMIN ONLY</span></div>
+        <form className="admin-message-form" onSubmit={(event) => void publishAdminMessage(event)}>
+          <label htmlFor="admin-message-draft">MESSAGE FOR MEMBERS</label>
+          <textarea id="admin-message-draft" value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} maxLength={1000} rows={4} placeholder="Write an announcement for members…" required />
+          <div className="admin-message-form-footer"><small>{messageDraft.length}/1000 · Members can read messages but cannot reply.</small><button className="relay-button" type="submit" disabled={messageBusy || !messageDraft.trim()}>{messageBusy ? 'Publishing…' : 'Publish message'}</button></div>
+        </form>
+        {messageError && <div className="admin-error" role="alert">{messageError}</div>}
+        {messageNotice && <div className="admin-success" role="status">{messageNotice}</div>}
+        <div className="admin-message-list">
+          <div className="admin-message-list-heading"><strong>Published messages</strong><span>{adminMessages.length} total</span></div>
+          {adminMessages.length
+            ? adminMessages.map((message) => <article className="admin-message-row" key={message.id}>
+              <div><time dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleString()}</time><p>{message.text}</p></div>
+              <button type="button" className="manual-remove-button" disabled={deletingMessageId === message.id} onClick={() => void deleteAdminMessage(message)}>{deletingMessageId === message.id ? 'Deleting…' : 'Delete'}</button>
+            </article>)
+            : <div className="list-empty">No messages have been published.</div>}
         </div>
       </section>
       <div className="desk-disclaimer"><ShieldCheck size={14} /><span>Admin identity is checked against the configured UID; database rules must use the same UID. Never expose a Firebase service-account key in this website.</span></div>
