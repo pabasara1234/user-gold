@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import {
   CandlestickSeries,
   ColorType,
@@ -352,10 +352,31 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
       // Browser notification is optional; the in-page reminder remains visible.
     }
   }, [profile.subscriptionExpiresAt, profile.subscriptionPlan, profile.uid, pushEnabled, subscriptionNotice])
-  const currentPage = getMemberPage()
+  const [currentPage, setCurrentPage] = useState(getMemberPage)
   const unreadMessageCount = lastReadAdminMessageAt === null
     ? 0
     : adminMessages.filter((message) => message.createdAt > lastReadAdminMessageAt).length
+
+  useEffect(() => {
+    const handlePopState = () => setCurrentPage(getMemberPage())
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  function navigateToPage(page: MemberPage) {
+    const href = memberPageHref(page)
+    if (`${window.location.pathname}${window.location.search}` !== href) {
+      window.history.pushState(null, '', href)
+    }
+    if (page !== currentPage) setCurrentPage(page)
+    setMobileMenuOpen(false)
+  }
+
+  function handleMemberPageClick(event: MouseEvent<HTMLAnchorElement>, page: MemberPage) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    navigateToPage(page)
+  }
 
   useEffect(() => {
     if (
@@ -390,7 +411,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   const renderMemberNav = (className: string) => <nav className={className} aria-label="Member navigation">
     {memberNavItems.map((item) => {
       const Icon = item.icon
-      return <a key={item.id} href={memberPageHref(item.id)} aria-current={currentPage === item.id ? 'page' : undefined} aria-label={item.label}><Icon aria-hidden="true" /><small>{item.label}</small></a>
+      return <a key={item.id} href={memberPageHref(item.id)} onClick={(event) => handleMemberPageClick(event, item.id)} aria-current={currentPage === item.id ? 'page' : undefined} aria-label={item.label}><Icon aria-hidden="true" /><small>{item.label}</small></a>
     })}
   </nav>
   const renderMobileNav = () => <nav className="mobile-member-nav" aria-label="Member navigation">
@@ -398,12 +419,12 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
       <span className="mobile-more-heading">PAGES</span>
       {memberNavItems.filter((item) => item.id !== 'home' && item.id !== 'settings').map((item) => {
         const Icon = item.icon
-        return <a key={item.id} href={memberPageHref(item.id)} aria-current={currentPage === item.id ? 'page' : undefined}><Icon aria-hidden="true" /><span>{item.label}</span></a>
+        return <a key={item.id} href={memberPageHref(item.id)} onClick={(event) => handleMemberPageClick(event, item.id)} aria-current={currentPage === item.id ? 'page' : undefined}><Icon aria-hidden="true" /><span>{item.label}</span></a>
       })}
     </div>
     <button className="mobile-more-trigger" type="button" aria-label="Open additional pages" aria-expanded={mobileMenuOpen} aria-controls="mobile-more-menu" onClick={() => setMobileMenuOpen((open) => !open)}><span><Star aria-hidden="true" /></span></button>
-    <a className="mobile-home-link" href={memberPageHref('home')} aria-label="Home" aria-current={currentPage === 'home' ? 'page' : undefined}><span className="mobile-home-icon"><House aria-hidden="true" /></span></a>
-    <a className="mobile-settings-link" href={memberPageHref('settings')} aria-label="Account settings" aria-current={currentPage === 'settings' ? 'page' : undefined}><span><UserRound aria-hidden="true" /></span></a>
+    <a className="mobile-home-link" href={memberPageHref('home')} onClick={(event) => handleMemberPageClick(event, 'home')} aria-label="Home" aria-current={currentPage === 'home' ? 'page' : undefined}><span className="mobile-home-icon"><House aria-hidden="true" /></span></a>
+    <a className="mobile-settings-link" href={memberPageHref('settings')} onClick={(event) => handleMemberPageClick(event, 'settings')} aria-label="Account settings" aria-current={currentPage === 'settings' ? 'page' : undefined}><span><UserRound aria-hidden="true" /></span></a>
   </nav>
 
   useEffect(() => {
@@ -730,7 +751,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   }
 
   return <div className="desk-shell member-site">
-    <header className="desk-topbar member-topbar"><a className="brand" href={appPath()} aria-label="NextGen Signal Desk"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span></a>{renderMemberNav('desktop-member-nav')}<div className="topbar-actions"><span className="connection-label"><i /> LIVE ENGINE</span>{isAdmin && <a className="icon-control" href={appPath('admin.html')} aria-label="Admin management" title="Admin management"><ShieldCheck size={16} /></a>}<button className={`icon-control notification-bell-control ${pushEnabled ? 'alerts-enabled' : ''}`} type="button" aria-label={`${pushEnabled ? 'Turn off browser notifications' : 'Enable browser notifications'}${unreadMessageCount ? `; ${unreadMessageCount} unread messages` : ''}`} title={unreadMessageCount ? `${unreadMessageCount} unread messages` : pushEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'} onClick={() => void toggleBrowserNotifications()} disabled={pushBusy}><Bell size={16} />{unreadMessageCount > 0 && <span className="notification-unread-badge" aria-hidden="true">{unreadMessageCount > 9 ? '9+' : unreadMessageCount}</span>}</button><a className="icon-control account-settings-control" href={memberPageHref('settings')} aria-label="Account settings" title="Account settings"><UserRound size={17} /></a><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={17} /></button></div></header>
+    <header className="desk-topbar member-topbar"><a className="brand" href={memberPageHref('home')} onClick={(event) => handleMemberPageClick(event, 'home')} aria-label="NextGen Signal Desk"><img className="brand-logo" src={appPath('nextgen-mark.svg')} alt="" /><span className="brand-name">NextGen</span></a>{renderMemberNav('desktop-member-nav')}<div className="topbar-actions"><span className="connection-label"><i /> LIVE ENGINE</span>{isAdmin && <a className="icon-control" href={appPath('admin.html')} aria-label="Admin management" title="Admin management"><ShieldCheck size={16} /></a>}<button className={`icon-control notification-bell-control ${pushEnabled ? 'alerts-enabled' : ''}`} type="button" aria-label={`${pushEnabled ? 'Turn off browser notifications' : 'Enable browser notifications'}${unreadMessageCount ? `; ${unreadMessageCount} unread messages` : ''}`} title={unreadMessageCount ? `${unreadMessageCount} unread messages` : pushEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'} onClick={() => void toggleBrowserNotifications()} disabled={pushBusy}><Bell size={16} />{unreadMessageCount > 0 && <span className="notification-unread-badge" aria-hidden="true">{unreadMessageCount > 9 ? '9+' : unreadMessageCount}</span>}</button><a className="icon-control account-settings-control" href={memberPageHref('settings')} onClick={(event) => handleMemberPageClick(event, 'settings')} aria-label="Account settings" title="Account settings"><UserRound size={17} /></a><button className="icon-control" type="button" aria-label="Sign out" title="Sign out" onClick={() => void logout()}><LogOut size={17} /></button></div></header>
     {subscriptionNotice && <div className="subscription-expiry-notice" role="alert">{subscriptionNotice}</div>}
     {pushMessage && <div className="notification-preference" role="status">{pushMessage}<button type="button" aria-label="Dismiss notification message" onClick={() => setPushMessage('')}><X size={14} /></button></div>}
     <main className="desk-content">
@@ -741,11 +762,11 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
           {signalFeedError ? <div className="empty-feed" role="alert"><span className="empty-orbit"><CircleAlert size={18} /></span><strong>Signal feed unavailable</strong><span>{signalFeedError}</span></div> : latestSignals.length ? <div className="signal-cards">{latestSignals.map((signal) => <SignalCard key={`${signal.entry_time}-${signal.direction}`} signal={signal} />)}</div> : <div className="empty-feed"><span className="empty-orbit"><Activity size={18} /></span><strong>No confirmed signals</strong><span>New engine signals appear here when the admin relay is running.</span></div>}
         </aside>
       </section>}
-      {currentPage === 'home' && <ManualTradesPanel trades={manualTrades} error={manualTradeError} symbol={symbol} latestOnly />}
+      {currentPage === 'home' && <ManualTradesPanel trades={manualTrades} error={manualTradeError} symbol={symbol} latestOnly onNavigate={handleMemberPageClick} />}
       {currentPage === 'analysis' && <section className="member-section analysis-section">
         <div className="section-heading"><div><span className="eyebrow">SETUP BREAKDOWN</span><h2>Trade analysis</h2></div><span className="section-caption">Signal rules and recent session results</span></div>
         {latestSignals[0] && <TradeAnalysis signal={latestSignals[0]} />}
-        <ManualTradesPanel trades={manualTrades} error={manualTradeError} symbol={symbol} />
+        <ManualTradesPanel trades={manualTrades} error={manualTradeError} symbol={symbol} onNavigate={handleMemberPageClick} />
         <div className="session-section"><div className="section-heading"><div><span className="eyebrow">LAST 30 DAYS · 1R TARGET</span><h2>Session performance</h2></div><span className="section-caption">Historical backtest · not a forecast</span></div><div className="session-grid">{['Asian', 'London', 'New York', 'IB'].map((session) => <SessionCard key={session} session={session} item={sessions.find((result) => result.target_r === 1 && result.session === session)} />)}</div></div>
       </section>}
       {currentPage === 'messages' && <section className="member-section messages-section" aria-label="Messages from the administrator">
@@ -778,10 +799,10 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
         <div className="payment-note"><span aria-hidden="true">💸</span><p><strong>Payment via Binance Pay</strong><br />For the official Binance Pay ID or QR code and payment confirmation, contact the administrator directly. Access is activated after payment is confirmed.</p></div>
       </section>}
       {currentPage === 'about' && <section className="member-section about-section">
-        <div className="section-heading"><div><span className="eyebrow">ABOUT NEXTGEN GOLD</span><h2>Built for clear market context</h2></div><span className="section-caption">Simple tools, human decisions</span></div>
+        <div className="section-heading"><div><span className="eyebrow">ABOUT NEXTGEN GOLD</span><h2>Analyze Smarter. Trade Smarter.</h2></div><span className="section-caption">Research, analysis, and support</span></div>
         <div className="about-grid">
-          <article className="about-card about-product"><span className="info-emoji" aria-hidden="true">📊</span><div><h3>The app</h3><p>NextGen Gold brings together MT5 market candles, rule-based GOLD signals, entry/stop/target levels, and historical session summaries in one member workspace.</p><p>It is a read-only research and information tool. It does not execute trades or promise results.</p></div></article>
-          <article className="about-card about-team"><span className="info-emoji" aria-hidden="true">👥</span><div><h3>Developer team</h3><p>The NextGen Gold development team builds and maintains the member experience, MT5 data connection, and signal dashboard. Strategy results are shown with risk context so members can make their own decisions.</p></div></article>
+          <article className="about-card about-product"><span className="info-emoji" aria-hidden="true">📊</span><div><h3>About the platform</h3><p><strong>NextGen Gold Advisor</strong> is an AI-powered gold market analysis platform combining statistical intelligence, advanced trading methodologies, and experienced market insights.</p><p>Supported by a team with academic backgrounds in Statistics and Computer Science and experienced market analysts, we deliver structured gold market analysis using SMC, ICT, Price Action, Liquidity, and Order Flow methodologies.</p><p>With 24/7 customer support, we are committed to making market insights accessible and helping traders approach the gold market with greater knowledge, confidence, and discipline.</p><p><strong>Analyze Smarter. Trade Smarter.</strong></p></div></article>
+          <article className="about-card about-contact"><MessageCircle className="info-emoji" aria-hidden="true" /><div><h3>Contact us</h3><p>For questions or support, message our team on WhatsApp.</p><a className="whatsapp-contact-button" href="https://wa.me/message/KPW775YJQ5Y6K1" target="_blank" rel="noopener noreferrer"><MessageCircle size={16} aria-hidden="true" /> Chat with us on WhatsApp</a></div></article>
         </div>
       </section>}
       {currentPage === 'settings' && <SettingsPage profile={profile} />}
@@ -797,24 +818,26 @@ function TradeAnalysis({ signal }: { signal: Signal }) {
   const risk = Math.abs(signal.entry - signal.stop)
   const targetOne = signal.direction === 'buy' ? signal.entry + risk : signal.entry - risk
   const targetTwo = signal.direction === 'buy' ? signal.entry + risk * 2 : signal.entry - risk * 2
+  const setupLabel = signal.setup?.replace(/0\s*-\s*bar\s+sweep\s*\+\s*5\s*-\s*bar/gi, '').trim()
   return <article className={`trade-analysis-card ${signal.direction}`}>
-    <div className="trade-analysis-copy"><span className={`side-pill ${signal.direction}`}>{signal.direction.toUpperCase()} · {signal.symbol ?? 'GOLD'}</span><span className="analysis-session">{signal.session_name || 'Session not specified'}</span><h3>{signal.setup ?? 'M5 Sweep + BOS'}</h3><p>{signal.signal_strength ?? signal.key_source ?? 'Confirmed setup based on the configured strategy rules.'}</p></div>
+    <div className="trade-analysis-copy"><span className={`side-pill ${signal.direction}`}>{signal.direction.toUpperCase()} · {signal.symbol ?? 'GOLD'}</span><span className="analysis-session">{signal.session_name || 'Session not specified'}</span><h3>{setupLabel || (signal.setup ? 'Confirmed setup' : 'M5 Sweep + BOS')}</h3><p>{signal.signal_strength ?? signal.key_source ?? 'Confirmed setup based on the configured strategy rules.'}</p></div>
     <div className="trade-analysis-levels"><Level label="ENTRY" value={signal.entry} /><Level label="STOP LOSS" value={signal.stop} /><Level label="RISK DISTANCE" value={risk} /><Level label="TP 1 · 1R" value={targetOne} /><Level label="TP 2 · 2R" value={targetTwo} /></div>
   </article>
 }
 
-function ManualTradesPanel({ trades, error, symbol, latestOnly = false }: {
+function ManualTradesPanel({ trades, error, symbol, latestOnly = false, onNavigate }: {
   trades: ManualTrade[]
   error: string
   symbol: string
   latestOnly?: boolean
+  onNavigate: (event: MouseEvent<HTMLAnchorElement>, page: MemberPage) => void
 }) {
   const visibleTrades = latestOnly ? trades.slice(0, 3) : trades
   return <div className={`manual-trades-panel${latestOnly ? ' home-manual-trades-panel' : ''}`}>
     <div className="section-heading">
       <div><span className="eyebrow">ADMIN-PUBLISHED</span><h2>Manual trades <b className="count-badge">{trades.length}</b></h2></div>
       <div className="manual-trades-header-actions">
-        {latestOnly && <a className="manual-trades-view-all" href={memberPageHref('analysis')}>View all</a>}
+        {latestOnly && <a className="manual-trades-view-all" href={memberPageHref('analysis')} onClick={(event) => onNavigate(event, 'analysis')}>View all</a>}
         <span className="manual-badge">MANUAL ONLY</span>
       </div>
     </div>

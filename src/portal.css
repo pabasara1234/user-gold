@@ -859,6 +859,9 @@ body {
 .member-site .payment-note strong { color: #315a44; }
 .member-site .about-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 10px; }
 .member-site .about-card p + p { margin-top: 8px; }
+.member-site .whatsapp-contact-button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; margin-top: 10px; padding: 0 12px; border: 1px solid #1f7d53; border-radius: 6px; background: #1f7d53; color: #fff; font-size: 10px; font-weight: 700; text-decoration: none; transition: background .15s, border-color .15s; }
+.member-site .whatsapp-contact-button:hover { border-color: #255f38; background: #255f38; }
+.member-site .whatsapp-contact-button:focus-visible { outline: 2px solid #255f38; outline-offset: 2px; }
 .member-site .desk-disclaimer { border-color: #dcebe1; border-radius: 8px; background: #f1f8f3; color: #65796c; }
 .member-site .desk-disclaimer svg { color: #6c9a7a; }
 .member-site .desk-footer { min-height: 46px; border-color: #dfebe4; background: rgba(255, 255, 255, .75); color: #829187; }
