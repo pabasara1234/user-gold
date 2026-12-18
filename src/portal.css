@@ -208,7 +208,15 @@ button { cursor: pointer; }
 .admin-topbar .brand small { color: #a4b0a8; }
 .admin-user { display: flex; align-items: center; gap: 10px; color: #bdc9c1; font-size: 10px; }
 .admin-user .icon-control { border-color: #3a4b42; background: #202d27; color: #c7d2cb; }
+.admin-menu-bar { position: sticky; z-index: 20; top: 0; display: flex; align-items: center; gap: 5px; padding: 5px max(22px, calc((100vw - 1320px) / 2)); border-bottom: 1px solid #dfe5e0; background: #fff; box-shadow: 0 3px 8px #18231f0d; overflow-x: auto; }
+.admin-menu-bar a { display: inline-flex; flex: 0 0 auto; align-items: center; min-height: 34px; padding: 0 12px; border-radius: 4px; color: #536159; font-size: 10px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.admin-menu-bar a:hover { background: #f0f4f1; color: #267558; }
+.admin-menu-bar a:focus-visible { outline: 2px solid #267558; outline-offset: 2px; }
 .admin-content { width: min(1320px, 100%); margin: auto; padding: 30px 24px; }
+.admin-content #admin-home,
+.admin-content #admin-users,
+.admin-content #admin-signals,
+.admin-content #admin-messages { scroll-margin-top: 54px; }
 .admin-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 15px; margin-bottom: 20px; }
 .admin-heading h1 { margin: 5px 0 3px; font: 700 25px var(--display); letter-spacing: 0; }
 .admin-heading p { margin: 0; color: var(--muted); font-size: 11px; }
@@ -330,6 +338,8 @@ button { cursor: pointer; }
   .admin-topbar .brand { font-size: 15px; }
   .admin-topbar .brand-mark { width: 26px; height: 26px; }
   .admin-user > span { max-width: 115px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-menu-bar { justify-content: flex-start; padding-inline: 8px; }
+  .admin-menu-bar a { min-height: 38px; padding-inline: 10px; font-size: 9px; }
   .admin-content { padding: 22px 12px; }
   .admin-heading { align-items: flex-start; }
   .admin-heading h1 { font-size: 22px; }
@@ -865,6 +875,14 @@ body {
 .member-site .payment-detail-list dd { margin: 0; color: #30443a; font-weight: 700; }
 .member-site .payment-address > span { display: block; margin-bottom: 5px; color: #829187; font-size: 9px; }
 .member-site .payment-address code { display: block; padding: 9px; border: 1px solid #e4e9e1; border-radius: 5px; background: #fff; color: #30443a; font: 10px/1.6 var(--mono); overflow-wrap: anywhere; user-select: all; }
+.member-site .payment-address-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.member-site .payment-address-row code { flex: 1; min-width: 0; }
+.member-site .payment-copy-button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; border: 1px solid #d5e0d7; border-radius: 5px; background: #fff; color: #30443a; font-size: 9px; font-weight: 700; cursor: pointer; transition: background .15s, border-color .15s; }
+.member-site .payment-copy-button:hover { border-color: #9dcab1; background: #f1f8f3; }
+.member-site .payment-copy-button:focus-visible { outline: 2px solid #267558; outline-offset: 2px; }
+.member-site .payment-copy-status { display: block; margin-top: 5px; font-size: 9px; line-height: 1.4; }
+.member-site .payment-copy-status.success { color: #267558; }
+.member-site .payment-copy-status.error { color: #a24c3c; }
 .member-site .payment-warning,
 .member-site .payment-confirmation { margin: 0; color: #718176; font-size: 10px; line-height: 1.6; }
 .member-site .payment-warning { padding: 9px; border: 1px solid #f0dfb8; border-radius: 5px; background: #fff8e9; color: #775c2b; }
@@ -1811,6 +1829,10 @@ body {
   border-radius: 8px;
   background: #27391C;
 }
+.member-site .payment-copy-button { border-color: #526645; background: #18230F; color: #f5f7f2; }
+.member-site .payment-copy-button:hover { border-color: #1F7D53; background: #255F38; }
+.member-site .payment-copy-status.success { color: #bce6cf; }
+.member-site .payment-copy-status.error { color: #ffb5a4; }
 .member-site .payment-details .eyebrow,
 .member-site .desk-disclaimer svg { color: #bce6cf; }
 .member-site .profile-details b { overflow-wrap: anywhere; }

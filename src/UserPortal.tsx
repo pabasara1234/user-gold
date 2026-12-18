@@ -12,7 +12,7 @@ import {
   TickMarkType,
 } from 'lightweight-charts'
 import { get, onValue, ref, remove, set } from 'firebase/database'
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, CircleAlert, CreditCard, House, Info, LogOut, LockKeyhole, MessageCircle, RefreshCw, Settings, ShieldCheck, Star, UserRound, X } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check, CircleAlert, Copy, CreditCard, House, Info, LogOut, LockKeyhole, MessageCircle, RefreshCw, Settings, ShieldCheck, Star, UserRound, X } from 'lucide-react'
 import { AuthProvider } from './auth'
 import { useAuth, type UserProfile } from './auth-context'
 import { isAdminMessage, type AdminMessage } from './admin-messages'
@@ -47,6 +47,7 @@ const memberNavItems = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ] as const
 type MemberPage = typeof memberNavItems[number]['id']
+const USDT_TRON_DEPOSIT_ADDRESS = 'TDBdUcB6hU86Dpdv6RoqWQXSrkLsa83ETY'
 
 function getMemberPage(): MemberPage {
   const page = new URLSearchParams(window.location.search).get('page')
@@ -275,6 +276,7 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushMessage, setPushMessage] = useState('')
+  const [paymentCopyStatus, setPaymentCopyStatus] = useState<'idle' | 'copied' | 'unsupported' | 'failed'>('idle')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [signalNotice, setSignalNotice] = useState<Signal | null>(null)
   const chartNode = useRef<HTMLDivElement>(null)
@@ -668,6 +670,19 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
     }
   }
 
+  async function copyPaymentAddress() {
+    if (!navigator.clipboard?.writeText) {
+      setPaymentCopyStatus('unsupported')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(USDT_TRON_DEPOSIT_ADDRESS)
+      setPaymentCopyStatus('copied')
+    } catch {
+      setPaymentCopyStatus('failed')
+    }
+  }
+
   async function toggleBrowserNotifications() {
     if (!import.meta.env.PROD) {
       setPushMessage('Browser push can be enabled on the deployed HTTPS website.')
@@ -809,7 +824,20 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
             </dl>
             <div className="payment-address">
               <span>Deposit address</span>
-              <code>TDBdUcB6hU86Dpdv6RoqWQXSrkLsa83ETY</code>
+              <div className="payment-address-row">
+                <code>{USDT_TRON_DEPOSIT_ADDRESS}</code>
+                <button className="payment-copy-button" type="button" onClick={() => void copyPaymentAddress()} aria-label="Copy USDT deposit address" title="Copy deposit address">
+                  {paymentCopyStatus === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{paymentCopyStatus === 'copied' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              {paymentCopyStatus !== 'idle' && <span className={`payment-copy-status ${paymentCopyStatus === 'copied' ? 'success' : 'error'}`} role="status">
+                {paymentCopyStatus === 'copied'
+                  ? 'Deposit address copied.'
+                  : paymentCopyStatus === 'unsupported'
+                    ? 'Clipboard copy is unavailable. Select the address to copy it manually.'
+                    : 'Could not copy the address. Select it and copy manually.'}
+              </span>}
             </div>
             <p className="payment-warning">Send USDT only through the TRON (TRC20) network. Do not send funds over another network.</p>
             <p className="payment-confirmation">Plans are priced in USD. Contact support to confirm the USDT amount and request activation after payment.</p>
