@@ -10,6 +10,7 @@ import { apiUrl, appPath } from './deployment'
 const SYMBOL_PATTERN = /^[A-Z0-9._#-]{2,20}$/
 const QUICK_ADMIN_MESSAGES = [
   {
+    id: 'buy-trend-risk',
     title: 'BUY trend warning',
     messages: {
       si: 'දැන් BUY trade එක අවදානම්; trend එක SELL පැත්තටයි.',
@@ -18,6 +19,7 @@ const QUICK_ADMIN_MESSAGES = [
     },
   },
   {
+    id: 'sell-trend-risk',
     title: 'SELL trend warning',
     messages: {
       si: 'දැන් SELL trade එක අවදානම්; trend එක BUY පැත්තටයි.',
@@ -26,6 +28,7 @@ const QUICK_ADMIN_MESSAGES = [
     },
   },
   {
+    id: 'hold-trade',
     title: 'Hold trade',
     messages: {
       si: 'Trade එක hold කරගෙන confirmation එක ලැබෙනතුරු ඉන්න.',
@@ -34,6 +37,7 @@ const QUICK_ADMIN_MESSAGES = [
     },
   },
   {
+    id: 'break-even',
     title: 'Move stop to break-even',
     messages: {
       si: 'Stop loss එක break-even මට්ටමට ගෙනයන්න.',
@@ -42,6 +46,7 @@ const QUICK_ADMIN_MESSAGES = [
     },
   },
   {
+    id: 'fake-setup',
     title: 'Fake setup warning',
     messages: {
       si: 'මේ setup එක fake විය හැකියි; trade එකට ඇතුළු නොවන්න.',
@@ -50,6 +55,7 @@ const QUICK_ADMIN_MESSAGES = [
     },
   },
   {
+    id: 'trade-risk',
     title: 'Risk warning',
     messages: {
       si: 'Trade එක අවදානම්; පරෙස්සමින් trade කරන්න.',
@@ -57,11 +63,33 @@ const QUICK_ADMIN_MESSAGES = [
       ta: 'இந்த trade ஆபத்தானது; கவனமாக trade செய்யுங்கள்.',
     },
   },
-] as const
-const QUICK_MESSAGE_LANGUAGES = [
-  { id: 'si', label: 'සිංහල', shortLabel: 'සිං' },
-  { id: 'en', label: 'English', shortLabel: 'EN' },
-  { id: 'ta', label: 'தமிழ்', shortLabel: 'தமிழ்' },
+  {
+    id: 'book-profit',
+    title: 'Book profit',
+    messages: {
+      si: 'දැනට ලාභය ලබාගෙන profit book කරගන්න.',
+      en: 'Book the profit now.',
+      ta: 'இப்போது லாபத்தை உறுதி செய்து கொள்ளுங்கள்.',
+    },
+  },
+  {
+    id: 'book-half-profit',
+    title: 'Book 50% of profit',
+    messages: {
+      si: 'ලාභයෙන් 50%ක් book කරගන්න.',
+      en: 'Book 50% of the profit.',
+      ta: 'லாபத்தில் 50%-ஐ உறுதி செய்து கொள்ளுங்கள்.',
+    },
+  },
+  {
+    id: 'good-morning',
+    title: 'Good morning',
+    messages: {
+      si: 'සුබ උදෑසනක්! අද දවස සාර්ථක trading දවසක් වේවා.',
+      en: 'Good morning! Wishing you a successful trading day.',
+      ta: 'காலை வணக்கம்! இன்று வெற்றிகரமான trading நாளாக அமையட்டும்.',
+    },
+  },
 ] as const
 type ManagedUser = UserProfile & { reviewedAt?: number }
 type EngineSignal = { direction: 'buy' | 'sell'; entry_time: number; entry: number; stop: number; [key: string]: unknown }
@@ -180,6 +208,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   const [removingTradeId, setRemovingTradeId] = useState('')
   const [adminMessages, setAdminMessages] = useState<AdminMessage[]>([])
   const [messageDraft, setMessageDraft] = useState('')
+  const [selectedQuickMessageId, setSelectedQuickMessageId] = useState('')
   const [messageBusy, setMessageBusy] = useState(false)
   const [messageError, setMessageError] = useState('')
   const [messageNotice, setMessageNotice] = useState('')
@@ -193,6 +222,7 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   const trialCount = users.filter((item) => item.subscriptionPlan === 'trial7' && item.status === 'approved').length
   const validRelaySymbol = SYMBOL_PATTERN.test(relaySymbol)
   const validManualSymbol = SYMBOL_PATTERN.test(manualSymbol)
+  const selectedQuickMessage = QUICK_ADMIN_MESSAGES.find((message) => message.id === selectedQuickMessageId)
   const visibleManualTrades = validManualSymbol ? manualTrades.filter((trade) => trade.symbol === manualSymbol) : []
   const relayIsActive = Boolean(relayStatus?.running && now >= relayStatus.updatedAt && now - relayStatus.updatedAt < 15_000)
 
@@ -401,6 +431,20 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
   async function publishAdminMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await publishAdminMessageText(messageDraft.trim(), true)
+  }
+
+  async function publishSelectedQuickAdminMessage() {
+    const template = QUICK_ADMIN_MESSAGES.find((message) => message.id === selectedQuickMessageId)
+    if (!template) {
+      setMessageError('Choose a quick message first.')
+      return
+    }
+    const text = [
+      `සිංහල:\n${template.messages.si}`,
+      `தமிழ்:\n${template.messages.ta}`,
+      `English:\n${template.messages.en}`,
+    ].join('\n\n')
+    await publishAdminMessageText(text, false)
   }
 
   async function deleteAdminMessage(message: AdminMessage) {
@@ -727,18 +771,22 @@ function AdminDesk({ adminEmail, logout }: { adminEmail: string; logout: () => P
       <section className="admin-panel admin-messages-panel">
         <div className="admin-panel-heading"><div><span className="eyebrow">MEMBER WEBSITE</span><h2>Admin messages</h2></div><span className="manual-badge">ADMIN ONLY</span></div>
         <div className="quick-admin-messages">
-          <div className="quick-admin-messages-heading"><strong>Quick send</strong><span>Choose a language to send instantly</span></div>
-          {QUICK_ADMIN_MESSAGES.map((template) => <div className="quick-admin-message-row" key={template.title}>
-            <strong>{template.title}</strong>
-            <div className="quick-admin-message-actions">{QUICK_MESSAGE_LANGUAGES.map((language) => <button
-              type="button"
-              key={language.id}
-              title={template.messages[language.id]}
-              aria-label={`Send ${template.title} in ${language.label}`}
-              disabled={messageBusy}
-              onClick={() => void publishAdminMessageText(template.messages[language.id], false)}
-            >{language.shortLabel}</button>)}</div>
-          </div>)}
+          <div className="quick-admin-messages-heading"><strong>Quick message</strong><span>One send publishes Sinhala, Tamil and English together</span></div>
+          <div className="quick-admin-message-controls">
+            <label htmlFor="quick-admin-message">SELECT MESSAGE</label>
+            <div className="quick-admin-message-send-row">
+              <select id="quick-admin-message" value={selectedQuickMessageId} onChange={(event) => setSelectedQuickMessageId(event.target.value)} disabled={messageBusy}>
+                <option value="">Choose a message…</option>
+                {QUICK_ADMIN_MESSAGES.map((template) => <option value={template.id} key={template.id}>{template.title}</option>)}
+              </select>
+              <button className="relay-button" type="button" disabled={messageBusy || !selectedQuickMessageId} onClick={() => void publishSelectedQuickAdminMessage()}>{messageBusy ? 'Sending…' : 'Send in all 3 languages'}</button>
+            </div>
+          </div>
+          {selectedQuickMessage && <div className="quick-admin-message-preview">
+            <p><strong>සිංහල</strong>{selectedQuickMessage.messages.si}</p>
+            <p><strong>தமிழ்</strong>{selectedQuickMessage.messages.ta}</p>
+            <p><strong>English</strong>{selectedQuickMessage.messages.en}</p>
+          </div>}
         </div>
         <form className="admin-message-form" onSubmit={(event) => void publishAdminMessage(event)}>
           <label htmlFor="admin-message-draft">MESSAGE FOR MEMBERS</label>

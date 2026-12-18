@@ -2221,12 +2221,15 @@ body {
 .quick-admin-messages { display: grid; padding: 12px 13px; border-bottom: 1px solid var(--line-soft); }
 .quick-admin-messages-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; color: var(--ink); font-size: 10px; }
 .quick-admin-messages-heading span { color: var(--muted); font-size: 9px; }
-.quick-admin-message-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
-.quick-admin-message-row > strong { color: var(--muted); font-size: 9px; font-weight: 500; }
-.quick-admin-message-actions { display: flex; flex-wrap: wrap; gap: 5px; }
-.quick-admin-message-actions button { min-width: 43px; min-height: 28px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); font: 600 9px var(--display); }
-.quick-admin-message-actions button:hover:not(:disabled) { border-color: var(--green); background: var(--green-pale); color: var(--green); }
-.quick-admin-message-actions button:disabled { opacity: .55; cursor: wait; }
+.quick-admin-message-controls { display: grid; gap: 6px; }
+.quick-admin-message-controls > label { color: var(--muted); font: 8px var(--mono); }
+.quick-admin-message-send-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.quick-admin-message-send-row select { min-width: 0; min-height: 34px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); font: 10px var(--display); }
+.quick-admin-message-send-row .relay-button { width: auto; min-width: 180px; margin: 0; padding: 0 12px; }
+.quick-admin-message-send-row .relay-button:disabled { opacity: .55; cursor: not-allowed; }
+.quick-admin-message-preview { display: grid; gap: 4px; margin-top: 9px; padding: 9px; border: 1px solid var(--line-soft); border-radius: 4px; background: var(--surface); }
+.quick-admin-message-preview p { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 7px; margin: 0; color: var(--ink); font-size: 9px; line-height: 1.5; overflow-wrap: anywhere; }
+.quick-admin-message-preview strong { color: var(--muted); }
 .admin-message-form { display: grid; gap: 7px; padding: 13px; border-bottom: 1px solid var(--line-soft); }
 .admin-message-form > label { color: #78827c; font: 8px var(--mono); }
 .admin-message-form textarea { width: 100%; min-height: 92px; resize: vertical; padding: 9px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); color: var(--ink); font: 11px/1.5 var(--display); }
@@ -2242,9 +2245,9 @@ body {
 .admin-message-row .manual-remove-button { flex: 0 0 auto; }
 
 @media (max-width: 420px) {
-  .quick-admin-message-row { align-items: flex-start; flex-direction: column; gap: 6px; }
-  .quick-admin-message-actions { width: 100%; }
-  .quick-admin-message-actions button { flex: 1; }
+  .quick-admin-messages-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .quick-admin-message-send-row { grid-template-columns: 1fr; }
+  .quick-admin-message-send-row .relay-button { width: 100%; min-height: 34px; }
   .admin-message-form-footer { align-items: stretch; flex-direction: column; }
   .admin-message-form-footer .relay-button { width: 100%; }
 }
