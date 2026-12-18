@@ -853,10 +853,22 @@ body {
 .member-site .plan-price { margin: 8px 0; color: #267558; font: 700 25px var(--display); }
 .member-site .plan-price small { color: #829187; font: 10px var(--mono); }
 .member-site .plan-card ul { display: grid; gap: 7px; margin: 13px 0 0; padding: 12px 0 0 17px; border-top: 1px solid #edf0e7; color: #718176; font-size: 10px; }
-.member-site .payment-note { display: flex; gap: 11px; margin-top: 12px; padding: 12px; border: 1px solid #dcebe1; border-radius: 8px; background: #f1f8f3; color: #567363; }
-.member-site .payment-note > span { font-size: 18px; }
-.member-site .payment-note p { margin: 0; font-size: 10px; line-height: 1.6; }
-.member-site .payment-note strong { color: #315a44; }
+.member-site .payment-panel { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 16px; margin-top: 12px; padding: 14px; border: 1px solid #dcebe1; border-radius: 9px; background: #f7faf6; }
+.member-site .payment-qr-frame { display: flex; align-items: flex-start; justify-content: center; padding: 8px; border: 1px solid #e4e9e1; border-radius: 7px; background: #fff; }
+.member-site .payment-qr-frame img { display: block; width: min(100%, 340px); height: auto; }
+.member-site .payment-details { display: grid; align-content: start; gap: 9px; min-width: 0; }
+.member-site .payment-details .eyebrow { color: #267558; }
+.member-site .payment-details h3 { margin: 0; color: #30443a; font: 700 14px var(--display); }
+.member-site .payment-detail-list { display: grid; gap: 6px; margin: 0; }
+.member-site .payment-detail-list > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; font-size: 10px; }
+.member-site .payment-detail-list dt { color: #829187; }
+.member-site .payment-detail-list dd { margin: 0; color: #30443a; font-weight: 700; }
+.member-site .payment-address > span { display: block; margin-bottom: 5px; color: #829187; font-size: 9px; }
+.member-site .payment-address code { display: block; padding: 9px; border: 1px solid #e4e9e1; border-radius: 5px; background: #fff; color: #30443a; font: 10px/1.6 var(--mono); overflow-wrap: anywhere; user-select: all; }
+.member-site .payment-warning,
+.member-site .payment-confirmation { margin: 0; color: #718176; font-size: 10px; line-height: 1.6; }
+.member-site .payment-warning { padding: 9px; border: 1px solid #f0dfb8; border-radius: 5px; background: #fff8e9; color: #775c2b; }
+.member-site .payment-contact-button { justify-self: start; margin-top: 0; }
 .member-site .about-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 10px; }
 .member-site .about-card p + p { margin-top: 8px; }
 .member-site .whatsapp-contact-button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; margin-top: 10px; padding: 0 12px; border: 1px solid #1f7d53; border-radius: 6px; background: #1f7d53; color: #fff; font-size: 10px; font-weight: 700; text-decoration: none; transition: background .15s, border-color .15s; }
@@ -956,6 +968,8 @@ body {
   .member-site .guide-grid { grid-template-columns: 1fr; gap: 8px; }
   .member-site .plans-grid,
   .member-site .about-grid { grid-template-columns: 1fr; gap: 8px; }
+  .member-site .payment-panel { grid-template-columns: 1fr; gap: 11px; }
+  .member-site .payment-qr-frame img { width: min(100%, 300px); }
   .member-site .settings-card { padding: 14px; }
   .member-site .desk-footer { padding-inline: 12px; font-size: 7px; }
   .member-site .desk-footer span:last-child { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1537,9 +1551,9 @@ body {
 .member-site .win-dot { background: #1F7D53; }
 .member-site .plan-card { border-color: var(--line); background: #fff; }
 .member-site .plan-card.featured { border-color: #1F7D53; background: linear-gradient(145deg, #e9f1e8, #fff 75%); }
-.member-site .payment-note,
+.member-site .payment-panel,
 .member-site .desk-disclaimer { border-color: #cbd9c7; background: #e9f1e8; color: #40533b; }
-.member-site .payment-note strong,
+.member-site .payment-details .eyebrow,
 .member-site .desk-disclaimer svg { color: #255F38; }
 .member-site .info-card,
 .member-site .about-card,
@@ -1758,7 +1772,7 @@ body {
 .member-site .info-card p,
 .member-site .about-card p,
 .member-site .plan-card ul,
-.member-site .payment-note,
+.member-site .payment-panel,
 .member-site .desk-disclaimer { color: #d5dece; }
 .member-site .empty-feed strong { color: #f5f7f2; }
 .member-site .empty-orbit { border-color: #405136; background: #255F38; color: #fff; }
@@ -1791,13 +1805,13 @@ body {
 .member-site .plan-duration { color: #bce6cf; }
 .member-site .plan-price small { color: #d5dece; }
 .member-site .plan-card ul { border-color: #526645; }
-.member-site .payment-note,
+.member-site .payment-panel,
 .member-site .desk-disclaimer {
   border-color: #405136;
   border-radius: 8px;
   background: #27391C;
 }
-.member-site .payment-note strong,
+.member-site .payment-details .eyebrow,
 .member-site .desk-disclaimer svg { color: #bce6cf; }
 .member-site .profile-details b { overflow-wrap: anywhere; }
 .member-site .settings-card .modal-heading,
@@ -2050,7 +2064,7 @@ body {
 .member-site .info-card p,
 .member-site .about-card p,
 .member-site .plan-card ul,
-.member-site .payment-note,
+.member-site .payment-panel,
 .member-site .desk-disclaimer { color: #52644d; }
 .member-site .empty-feed strong { color: #18230F; }
 .member-site .empty-orbit { border-color: #cbd9c7; background: #e9f1e8; color: #255F38; }
@@ -2078,9 +2092,9 @@ body {
 .member-site .plan-price { color: #1F7D53; }
 .member-site .plan-price small { color: #66725f; }
 .member-site .plan-card ul { border-color: #edf1e9; }
-.member-site .payment-note,
+.member-site .payment-panel,
 .member-site .desk-disclaimer { border-color: #cbd9c7; background: #e9f1e8; }
-.member-site .payment-note strong,
+.member-site .payment-details .eyebrow,
 .member-site .desk-disclaimer svg { color: #255F38; }
 .member-site .password-form input { border-color: #bfceba; background: #fff; color: #18230F; }
 .member-site .password-form input::placeholder { color: #7a8874; }
@@ -2191,7 +2205,8 @@ body {
   .member-site .info-card p,
   .member-site .about-card p,
   .member-site .plan-card ul,
-  .member-site .payment-note p { font-size: 12px; }
+  .member-site .payment-warning,
+  .member-site .payment-confirmation { font-size: 12px; }
   .member-site .section-caption { max-width: 150px; }
   .member-site .signal-level strong,
   .member-site .trade-analysis-levels .signal-level strong { font-size: 12px; }

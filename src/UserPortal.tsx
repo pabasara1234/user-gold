@@ -796,7 +796,26 @@ function SignalDesk({ profile }: { profile: UserProfile }) {
           <article className="plan-card"><span className="plan-emoji" aria-hidden="true">🌱</span><span className="plan-duration">MONTHLY</span><h3>1 month</h3><p className="plan-price">$20 <small>/ month</small></p><ul><li>Live GOLD signals</li><li>M5 chart and trade levels</li><li>Session performance</li></ul></article>
           <article className="plan-card featured"><span className="plan-emoji" aria-hidden="true">✨</span><span className="plan-duration">BEST VALUE</span><h3>3 months</h3><p className="plan-price">$55 <small>/ 3 months</small></p><ul><li>Live GOLD signals</li><li>M5 chart and trade levels</li><li>Session performance</li></ul></article>
         </div>
-        <div className="payment-note"><span aria-hidden="true">💸</span><p><strong>Payment via Binance Pay</strong><br />For the official Binance Pay ID or QR code and payment confirmation, contact the administrator directly. Access is activated after payment is confirmed.</p></div>
+        <section className="payment-panel" aria-label="USDT payment details">
+          <div className="payment-qr-frame">
+            <img src={appPath('usdt-tron-deposit.png')} alt="USDT deposit QR code for the TRON (TRC20) network" />
+          </div>
+          <div className="payment-details">
+            <span className="eyebrow">USDT DEPOSIT</span>
+            <h3>Pay using TRON (TRC20)</h3>
+            <dl className="payment-detail-list">
+              <div><dt>Asset</dt><dd>USDT</dd></div>
+              <div><dt>Network</dt><dd>TRX — Tron (TRC20)</dd></div>
+            </dl>
+            <div className="payment-address">
+              <span>Deposit address</span>
+              <code>TDBdUcB6hU86Dpdv6RoqWQXSrkLsa83ETY</code>
+            </div>
+            <p className="payment-warning">Send USDT only through the TRON (TRC20) network. Do not send funds over another network.</p>
+            <p className="payment-confirmation">Plans are priced in USD. Contact support to confirm the USDT amount and request activation after payment.</p>
+            <a className="whatsapp-contact-button payment-contact-button" href="https://wa.me/message/KPW775YJQ5Y6K1" target="_blank" rel="noopener noreferrer"><MessageCircle size={16} aria-hidden="true" /> Confirm payment on WhatsApp</a>
+          </div>
+        </section>
       </section>}
       {currentPage === 'about' && <section className="member-section about-section">
         <div className="section-heading"><div><span className="eyebrow">ABOUT NEXTGEN GOLD</span><h2>Analyze Smarter. Trade Smarter.</h2></div><span className="section-caption">Research, analysis, and support</span></div>
